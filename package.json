@@ -37,7 +37,7 @@
     "vite": "^7.3.7"
   },
   "optionalDependencies": {
-    "pigeonai": "github:PeerPigeon/PigeonAI#4d32dd53e0a2b474f2242452b0cfca978731d901"
+    "pigeonai": "github:PeerPigeon/PigeonAI#7148e2f425a691783a990703ac189cb3b292d912"
   },
   "exports": {
     "./bot": "./src/bot/index.ts",
