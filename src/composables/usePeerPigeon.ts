@@ -496,10 +496,11 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
       return v && typeof v.by === 'string' && typeof v.game === 'string' ? { by: v.by, game: v.game } : null
     })
 
-  // A request to the relay this page is on (PigeonIdP accounts on a local relay).
-  const relayRequest = async (body: Record<string, unknown>) => {
-    if (!node?.mesh?.relayRequest) throw new Error('not on a relay')
-    return node.mesh.relayRequest(body, { timeoutMs: 5000 })
+  // A room of its own on the storage servers (PigeonIdP's accounts: pigeonidp/accounts).
+  const openAccountRoom = async (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string } | null } = {}) => {
+    if (starting) await starting.catch(() => {})
+    if (!node) throw new Error('Not connected')
+    return node.openStorage(room, options)
   }
 
   return {
@@ -509,7 +510,7 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
     loadSharedGame,
     saveShortLink,
     readShortLink,
-    relayRequest,
+    openAccountRoom,
     mesh,
     isConnected,
     isInitialized,

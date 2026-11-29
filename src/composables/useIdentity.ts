@@ -1,7 +1,8 @@
 import { ref } from 'vue'
 
 import * as unsea from 'unsea'
-import { aliasKey, createAccountRecord, decryptKeys, isPostQuantumRecord, openAccountRecord, upgradeAccountRecord, validAlias, verifyAccountRecord } from 'pigeonidp/records'
+import { aliasKey, createAccountRecord, decryptKeys, isPostQuantumRecord, openAccountRecord, upgradeAccountRecord, validAlias } from 'pigeonidp/records'
+import { createAccountStore } from 'pigeonidp/accounts'
 
 /**
  * Staying signed in on this device until logging out: the account's keys, encrypted with an AES key the
@@ -110,11 +111,9 @@ export function useIdentity() {
 
   // Accounts are signed records (pigeonidp/records): name, public keys, and
   // the private keys encrypted with the password, signed with the account's
-  // own key. The relay this page is on keeps them (a local freertc relay is a
-  // PigeonIdP server, and its store survives restarts), and so does the mesh.
-  // A relay keeps a name for the key that registered it first, so registering
-  // a taken name is refused, and a record from the mesh is only used when its
-  // signature checks out.
+  // own key. The mesh's storage servers keep them (pigeonidp/accounts), not
+  // relays: a name belongs to the key that claimed it first, and any PeerPigeon
+  // app finds any account, whatever relay it is on.
   //
   // Accounts are post-quantum (version 2 records, unsea 3): the key pair has
   // ML-DSA-65 and ML-KEM-768 keys next to its P-256 ones, records and player
@@ -122,37 +121,26 @@ export function useIdentity() {
   // account is moved over at its next login, keeping its name and P-256 key.
   type DhtGet = (key: string, options?: { waitMs?: number }) => Promise<any>
   type DhtPut = (key: string, value: any) => Promise<any>
-  type RelayRequest = (body: Record<string, unknown>) => Promise<any>
+  type OpenRoom = (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string } | null }) => Promise<any>
   const NAMESPACE = 'pigeon-chess'
-  const meshKey = (alias: string) => `account:${aliasKey(alias)}:${NAMESPACE}`
 
-  const askRelay = async (relay: RelayRequest | undefined, body: Record<string, unknown>) => {
-    if (!relay) return null
-    try {
-      const answer = await relay(body)
-      return answer?.error === 'unsupported' ? null : answer
-    } catch {
-      return null // not on a relay, or one too old to answer
-    }
+  const stores = new WeakMap<OpenRoom, ReturnType<typeof createAccountStore>>()
+  const storeFor = (open: OpenRoom) => {
+    let store = stores.get(open)
+    if (!store) stores.set(open, (store = createAccountStore({ open })))
+    return store
   }
 
-  /** Put a record wherever it is kept. Returns 'taken' when the relay has the name for another key. */
-  const publishRecord = async (record: any, dhtPut?: DhtPut, relay?: RelayRequest) => {
-    const answer = await askRelay(relay, { action: 'idp-put', record })
-    if (answer?.ok === false && answer.error === 'taken') return 'taken'
-    if (dhtPut) await dhtPut(meshKey(record.alias), record).catch(() => {})
-    return 'ok'
+  /** Keep a record on the storage servers (with the account's keys, newer versions too). 'taken': the name is another key's. */
+  const publishRecord = async (record: any, open?: OpenRoom, keys: any = null) => {
+    if (!open) throw new Error('No place to keep the account')
+    return storeFor(open).publish(record, keys)
   }
 
-  /** The verified record for a name: from the relay first, then the mesh. */
-  const findRecord = async (alias: string, dhtGet?: DhtGet, relay?: RelayRequest, waitMs = 0) => {
-    const answer = await askRelay(relay, { action: 'idp-get', namespace: NAMESPACE, alias })
-    if (answer?.record && await verifyAccountRecord(answer.record)) return answer.record
-    if (!dhtGet) return null
-    // Not on this relay (nor the local relays it federates with): other
-    // players may still hold a copy, so give the mesh its full wait too.
-    const record = await dhtGet(meshKey(alias), { waitMs }).catch(() => null)
-    return record && await verifyAccountRecord(record) && aliasKey(record.alias) === aliasKey(alias) ? record : null
+  /** The verified record for a name, from the storage servers. */
+  const findRecord = async (alias: string, open?: OpenRoom, waitMs = 0) => {
+    if (!open) return null
+    return storeFor(open).find(NAMESPACE, alias, { waitMs })
   }
 
   const signIn = (alias: string, keys: any) => {
@@ -170,23 +158,22 @@ export function useIdentity() {
     return error
   }
 
-  const createIdentity = async (alias: string, password: string, dhtPut?: DhtPut, dhtGet?: DhtGet, relay?: RelayRequest) => {
-    if (!dhtPut && !relay) throw new Error('No place to keep the account')
-    // Already someone's: refused before making keys. The relay is the
-    // authority when there is one; the mesh is asked as well, for accounts
-    // made before relays kept them.
-    if (await findRecord(alias, dhtGet, relay, relay ? 1000 : 4000)) throw nameTaken()
-    if (dhtGet && await dhtGet(`identity:${alias}:${NAMESPACE}`, { waitMs: relay ? 0 : 4000 }).catch(() => null)) throw nameTaken()
+  const createIdentity = async (alias: string, password: string, _dhtPut?: DhtPut, dhtGet?: DhtGet, open?: OpenRoom) => {
+    if (!open) throw new Error('No place to keep the account')
+    // Already someone's: refused before making keys. The mesh is asked as
+    // well, for accounts made before signed records.
+    if (await findRecord(alias, open, 1000)) throw nameTaken()
+    if (dhtGet && await dhtGet(`identity:${alias}:${NAMESPACE}`, { waitMs: 0 }).catch(() => null)) throw nameTaken()
 
     const keys = await unsea.generateRandomPair() // with post-quantum keys
     const record = await createAccountRecord({ alias, namespace: NAMESPACE, keys, password })
-    if (await publishRecord(record, dhtPut, relay) === 'taken') throw nameTaken()
+    if (await publishRecord(record, open, keys) === 'taken') throw nameTaken()
     await unsea.saveKeys(alias, keys, password)
     signIn(alias, keys)
     return keys
   }
 
-  const loadIdentity = async (alias: string, password: string, dhtGet?: DhtGet, dhtPut?: DhtPut, relay?: RelayRequest) => {
+  const loadIdentity = async (alias: string, password: string, dhtGet?: DhtGet, dhtPut?: DhtPut, open?: OpenRoom) => {
     // This device first: keys saved here at registration or an earlier login.
     let keys: any = null
     try { keys = await unsea.loadKeys(alias, password) } catch { keys = null }
@@ -194,9 +181,9 @@ export function useIdentity() {
     const hadKeys = keys
     let record: any = null
     if (!keys) {
-      // Another device's account: the signed record from the relay or the mesh.
+      // Another device's account: the signed record from the storage servers.
       // Right after the page opens the links that hold it may still be forming.
-      record = await findRecord(alias, dhtGet, relay, 15000)
+      record = await findRecord(alias, open, 15000)
       if (record) {
         keys = await openAccountRecord(record, password) // throws on a wrong password
       } else if (dhtGet) {
@@ -218,7 +205,7 @@ export function useIdentity() {
     // Bring the account up to date: post-quantum keys, and a version 2 record
     // wherever accounts are kept.
     try {
-      if (!record) record = await findRecord(alias, dhtGet, relay, 0)
+      if (!record) record = await findRecord(alias, open, 0)
       if (record && record.pub === keys.pub) {
         if (isPostQuantumRecord(record)) {
           // Upgraded already (maybe from another device): use those keys.
@@ -229,17 +216,17 @@ export function useIdentity() {
           const upgraded = await upgradeAccountRecord(record, password)
           keys = upgraded.keys
           record = upgraded.record
-          await publishRecord(record, dhtPut, relay)
+          await publishRecord(record, open, keys)
           // The old copies were sealed with PBKDF2 under the same password;
           // replace the one pages from before signed records read, so it is
           // not left out there to guess the password from.
           if (dhtPut) await dhtPut(`identity-keys:${alias}:${NAMESPACE}`, { migrated: true }).catch(() => {})
         }
       } else if (!record) {
-        // An account the relay and mesh do not have (from before relays kept
+        // An account the storage servers do not have (from before they kept
         // accounts, or kept elsewhere): given to them now, post-quantum.
         if (!unsea.hasPostQuantumKeys(keys)) keys = unsea.upgradePair(keys)
-        await publishRecord(await createAccountRecord({ alias, namespace: NAMESPACE, keys, password }), dhtPut, relay)
+        await publishRecord(await createAccountRecord({ alias, namespace: NAMESPACE, keys, password }), open, keys)
       }
     } catch (error) {
       console.warn('Could not bring the account up to date:', error)
@@ -270,12 +257,12 @@ export function useIdentity() {
     }
   }
 
-  const verifyPlayerClaim = async (claim: any, gameId: string, peerId: string, dhtGet?: DhtGet, relay?: RelayRequest) => {
+  const verifyPlayerClaim = async (claim: any, gameId: string, peerId: string, _dhtGet?: DhtGet, open?: OpenRoom) => {
     if (!claim || typeof claim.name !== 'string' || typeof claim.pub !== 'string' || typeof claim.sig !== 'string') return null
     if (!validAlias(claim.name)) return null
     if (claim.qpub !== undefined && typeof claim.qpub !== 'string') return null
     try {
-      const record = await findRecord(claim.name, dhtGet, relay, 5000)
+      const record = await findRecord(claim.name, open, 5000)
       if (!record || record.pub !== claim.pub) return null
       // A post-quantum account's claim must be signed with its post-quantum
       // key too (verifyMessage refuses a plain signature once qpub is given).

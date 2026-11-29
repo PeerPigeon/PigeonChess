@@ -766,7 +766,7 @@ const {
   onPeerConnect,
   dhtPut,
   dhtGet,
-  relayRequest,
+  openAccountRoom,
   storageSigner,
   readyStorage,
   tournamentRoom,
@@ -3786,7 +3786,7 @@ const handleLogin = async () => {
   try {
     if (loginMode.value === 'register') {
       // Create new identity with DHT registration
-      await createIdentity(loginUsername.value, loginPassword.value, dhtPut, dhtGet, relayRequest)
+      await createIdentity(loginUsername.value, loginPassword.value, dhtPut, dhtGet, openAccountRoom)
       showLoginModal.value = false
       loginUsername.value = ''
       loginPassword.value = ''
@@ -3794,7 +3794,7 @@ const handleLogin = async () => {
       console.log('Identity created successfully!')
     } else {
       // Load existing identity (with DHT fallback for cross-device login)
-      await loadIdentity(loginUsername.value, loginPassword.value, dhtGet, dhtPut, relayRequest)
+      await loadIdentity(loginUsername.value, loginPassword.value, dhtGet, dhtPut, openAccountRoom)
       showLoginModal.value = false
       loginUsername.value = ''
       loginPassword.value = ''
@@ -3805,7 +3805,7 @@ const handleLogin = async () => {
     if (error?.code === 'name-taken') {
       // Maybe it's theirs: try logging in with what they typed.
       try {
-        await loadIdentity(loginUsername.value, loginPassword.value, dhtGet, dhtPut, relayRequest)
+        await loadIdentity(loginUsername.value, loginPassword.value, dhtGet, dhtPut, openAccountRoom)
         showLoginModal.value = false
         loginMode.value = 'login'
         loginUsername.value = ''
@@ -4775,7 +4775,7 @@ const handleMessage = async (event: any) => {
       if (message.type === 'player') {
         const game = currentGame.value
         if (game && message.gameId === game.id) {
-          void verifyPlayerClaim(message, game.id, fromPeer, dhtGet, relayRequest).then((name) => {
+          void verifyPlayerClaim(message, game.id, fromPeer, dhtGet, openAccountRoom).then((name) => {
             if (name && currentGame.value?.id === game.id && opponentId.value === fromPeer) opponentName.value = name
           })
         }
