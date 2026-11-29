@@ -245,6 +245,8 @@ export function startPigeonAIPeer(signaling: Signaling, chessNetwork: string, pr
         signaling,
         network,
         room,
+        // This page is already a player on the chess network: its AI peer is a helper, not another person.
+        role: 'ai-helper',
         // The model picked here, which then becomes the network's; else the one the network runs (its
         // server, or another player, sets it); on a change, start again on the new one.
         model: picked ?? 'network',
