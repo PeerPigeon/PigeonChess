@@ -57,7 +57,7 @@ watch(() => [chat.messages.value.length, chat.open.value], async () => {
 .lobby-chat { border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
 .chat-toggle { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.6rem 0.8rem; font-weight: 700; color: var(--ink); background: transparent; border: 0; text-align: left; }
 .chat-toggle span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dot { min-width: 1.3rem; padding: 0 0.35rem; border-radius: 999px; background: var(--sheen); color: var(--on-sheen); font-size: 0.75rem; text-align: center; }
+.dot { min-width: 1.3rem; padding: 0 0.35rem; border-radius: 999px; background: var(--go); color: var(--on-go); font-size: 0.75rem; text-align: center; }
 .chevron { color: var(--ink-2); }
 .chat-body { border-top: 1px solid var(--line); padding: 0.5rem 0.8rem 0.7rem; }
 .chat-list { list-style: none; margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; }

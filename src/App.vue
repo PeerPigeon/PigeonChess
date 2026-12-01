@@ -5400,8 +5400,8 @@ onUnmounted(() => {
 }
 
 .seat.running .seat-clock {
-  color: var(--on-sheen);
-  background: var(--sheen);
+  color: var(--on-go);
+  background: var(--go);
 }
 
 /* Under 20 s: yellow, with tenths */
