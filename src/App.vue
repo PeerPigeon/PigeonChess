@@ -5693,14 +5693,14 @@ a.btn {
 }
 
 .btn-go {
-  background: var(--sheen);
-  border-color: var(--sheen);
-  color: var(--on-sheen);
+  background: var(--go);
+  border-color: var(--go);
+  color: var(--on-go);
 }
 
 .btn-go:hover:not(:disabled) {
-  background: var(--sheen-deep);
-  border-color: var(--sheen-deep);
+  background: var(--go-deep);
+  border-color: var(--go-deep);
 }
 
 .btn-stop {

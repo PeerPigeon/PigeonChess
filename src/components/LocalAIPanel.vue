@@ -145,8 +145,8 @@ const pickFile = async (e: Event) => {
 .btn { padding: 0.8rem 1rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font-weight: 600; font-size: 1rem; width: 100%; }
 .btn:hover:not(:disabled) { border-color: var(--ink-2); }
 .btn:disabled { opacity: 0.45; }
-.btn-go { background: var(--sheen); border-color: var(--sheen); color: var(--on-sheen); }
-.btn-go:hover:not(:disabled) { background: var(--sheen-deep); border-color: var(--sheen-deep); }
+.btn-go { background: var(--go); border-color: var(--go); color: var(--on-go); }
+.btn-go:hover:not(:disabled) { background: var(--go-deep); border-color: var(--go-deep); }
 .source-pick { margin: 0.1rem 0; }
 .field { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.5rem 0; }
 .field input, .field select { max-width: 100%; }

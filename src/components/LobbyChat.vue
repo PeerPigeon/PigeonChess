@@ -73,7 +73,7 @@ watch(() => [chat.messages.value.length, chat.open.value], async () => {
 .text { grid-column: 1 / -1; margin: 0.1rem 0 0; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-form { display: flex; gap: 0.4rem; margin-top: 0.6rem; }
 .chat-form input { flex: 1; min-width: 0; padding: 0.5rem 0.6rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; }
-.send { padding: 0.5rem 0.8rem; border: 1px solid var(--sheen); border-radius: var(--radius); background: var(--sheen); color: var(--on-sheen); font-weight: 700; }
+.send { padding: 0.5rem 0.8rem; border: 1px solid var(--go); border-radius: var(--radius); background: var(--go); color: var(--on-go); font-weight: 700; }
 .send:disabled { opacity: 0.45; }
 .note { margin: 0.4rem 0 0; font-size: 0.8rem; color: var(--ink-2); }
 </style>
