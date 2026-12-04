@@ -22,7 +22,8 @@ const pinned = (name: string): string | null => {
 const hasPigeonAI = existsSync(resolve(__dirname, 'node_modules/pigeonai/src/index.ts'))
 const parts = `${hasPigeonAI ? `PigeonAI ${pinned('pigeonai') ?? '?'}, ` : ''}freertc ${pinned('freertc') ?? '?'}`
 
-export default defineConfig({
+// `--mode loft`: Chess as a Loft app (src/utils/loft.ts), built apart from the site, to publish to the mesh.
+export default defineConfig(({ mode }) => ({
   plugins: [vue(), {
     // version.json names the build; open pages compare it with their own and
     // reload when a newer one is out (src/main.ts).
@@ -51,7 +52,10 @@ export default defineConfig({
   build: {
     // Increase chunk size warning limit to 1MB (PigeonIdP + Chess.js are large)
     chunkSizeWarningLimit: 1000,
+    ...(mode === 'loft' ? { outDir: 'dist-loft', modulePreload: false } : {}),
     rollupOptions: {
+      // Loft's SDK is given by Loft at run time; the site never asks for it.
+      external: ['/loft-sdk.js'],
       output: {
         // Manual chunk splitting for better caching and smaller initial load
         manualChunks: {
@@ -61,4 +65,4 @@ export default defineConfig({
       }
     }
   }
-})
+}))

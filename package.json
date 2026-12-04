@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "vite build && npx wrangler@4 deploy",
+    "deploy": "vite build && npx wrangler@4 deploy && npm run mesh:publish",
+    "mesh:publish": "vite build --mode loft && node ../Loft-dev/spa/publish.mjs --dir dist-loft --config pigeonapp.json --signal wss://decentralize.ooo/ws || echo 'Not published to the mesh this time: Chess in Loft stays on its last version.'",
     "push-keys": "node scripts/push-keys.mjs",
     "test": "node --test --import tsx tests/*.test.ts"
   },
@@ -37,7 +38,7 @@
     "vite": "^7.3.7"
   },
   "optionalDependencies": {
-    "pigeonai": "github:PeerPigeon/PigeonAI#dd2881e507a3d4800ddd629276cb5321b917c361"
+    "pigeonai": "github:PeerPigeon/PigeonAI#dc7eafe3e0fda836562b4ada5fe3c8de2c22b879"
   },
   "exports": {
     "./bot": "./src/bot/index.ts",

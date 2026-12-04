@@ -149,3 +149,6 @@ vite.config.ts.timestamp-*
 
 # Local secrets for wrangler dev
 .dev.vars
+
+# Chess built for Loft (vite build --mode loft)
+dist-loft

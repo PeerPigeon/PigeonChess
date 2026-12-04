@@ -21,11 +21,12 @@
         <button class="nav-link" @click="showSettings = true; showMenu = false">Settings</button>
         <span v-if="isAuthenticated" class="nav-user">
           <span class="nav-username">{{ identityUsername }}</span>
-          <button class="nav-link" @click="handleLogout(); showMenu = false">Log out</button>
+          <button v-if="!IN_LOFT" class="nav-link" @click="handleLogout(); showMenu = false">Log out</button>
         </span>
-        <button v-else class="nav-link nav-login" @click="loginMode = 'login'; loginError = ''; showLoginModal = true; showMenu = false">Log in</button>
+        <button v-else-if="!IN_LOFT" class="nav-link nav-login" @click="loginMode = 'login'; loginError = ''; showLoginModal = true; showMenu = false">Log in</button>
       </nav>
       <button
+        v-if="!IN_LOFT"
         type="button"
         class="theme-switch"
         :aria-label="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
@@ -688,12 +689,14 @@ import { useIdentity } from './composables/useIdentity'
 import type { ChessMessage, GameHistoryEntry } from './types'
 import { saveToLocalStorage, loadFromLocalStorage } from './utils/helpers'
 import { getOpeningName } from './utils/openings'
+import { IN_LOFT, loft, ownFile, ownWorker } from './utils/loft'
 import { getRandomPuzzle, type ChessPuzzle } from './utils/puzzles'
 
 // Identity
 const {
   isAuthenticated,
   username: identityUsername,
+  voucher: identityVoucher,
   currentIdentity,
   initializeIdP,
   createIdentity,
@@ -1362,6 +1365,15 @@ const setTheme = (next: 'light' | 'dark') => {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'dark' ? '#14191d' : '#e9ecee')
   try { localStorage.setItem(THEME_KEY, next) } catch { /* private mode: not remembered */ }
 }
+// In Loft: Loft's light or dark (it has the switch), and its sign-in at once.
+if (IN_LOFT) {
+  void loft().then((l) => {
+    if (!l) return
+    setTheme(l.theme)
+    l.onTheme((t) => setTheme(t))
+  })
+  void initializeIdP()
+}
 
 // The logo and name go home. A game in progress is left only after asking
 // (leaving resigns it); searching stops; puzzles and reviews close.
@@ -1455,7 +1467,10 @@ const initStockfish = async () => {
   try {
     // Stockfish 19 lite, single-threaded WebAssembly, served from this site
     // (public/stockfish/) so it is cached. It runs in its own worker.
-    stockfish = new Worker('/stockfish/stockfish-19-lite-single.js')
+    // In Loft: started from its file as Loft gives it, with its wasm's address after the # (utils/loft.ts).
+    stockfish = IN_LOFT
+      ? await ownWorker('/stockfish/stockfish-19-lite-single.js', undefined, '#' + encodeURIComponent(await ownFile('/stockfish/stockfish-19-lite-single.wasm', 'application/wasm')))
+      : new Worker('/stockfish/stockfish-19-lite-single.js')
     
     if (stockfish) {
       stockfish.onmessage = (event: MessageEvent) => {
@@ -2305,7 +2320,8 @@ const {
   loadHistoryFromDHT
 } = useChessGame({
   saveGame: (entry) => { reportTournamentGame(entry); return saveGame(entry) },
-  loadGames,
+  // In Loft: the games played on the site too (kept under the account's own key).
+  loadGames: () => loadGames(identityVoucher.value ? [identityVoucher.value.account.pub] : []),
   dhtGet,
   peerId: computed(() => mesh.value?.peerId).value,
   username: () => identityUsername.value,

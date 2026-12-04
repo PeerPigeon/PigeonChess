@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import * as unsea from 'unsea'
 import { aliasKey, createAccountRecord, decryptKeys, isPostQuantumRecord, openAccountRecord, upgradeAccountRecord, validAlias } from 'pigeonidp/records'
 import { createAccountStore } from 'pigeonidp/accounts'
+import { IN_LOFT, loft, checkVoucher, type Voucher } from '../utils/loft'
 
 /**
  * Staying signed in on this device until logging out: the account's keys, encrypted with an AES key the
@@ -57,7 +58,30 @@ export function useIdentity() {
   // Session management constants
   const SESSION_KEY = 'chess-session'
 
+  /** In Loft: the account's voucher for Chess's own key (sent with the name, so others can check it). */
+  const voucher = ref<Voucher | null>(null)
+
+  /** In Loft: the person is Loft's, signing with Chess's own key for them (utils/loft.ts). No log in here. */
+  const initFromLoft = async () => {
+    const l = await loft()
+    if (!l) return false
+    try {
+      const me = await l.identity()
+      const k = await l.appKey()
+      currentIdentity.value = k.keys
+      username.value = me.alias
+      publicKeys.value = unsea.publicKeysOf(k.keys as any)
+      voucher.value = k.voucher
+      isAuthenticated.value = true
+      return true
+    } catch (error) {
+      console.warn('PigeonChess: not signed in to Loft:', error)
+      return false
+    }
+  }
+
   const initializeIdP = async () => {
+    if (IN_LOFT) return initFromLoft()
     try {
       console.log('Identity system initialized with UnSEA')
       
@@ -251,6 +275,8 @@ export function useIdentity() {
     return {
       name: username.value,
       pub: keys.pub,
+      // In Loft: Chess's own key for this person, and their account's word for it.
+      ...(voucher.value ? { voucher: voucher.value } : {}),
       ...(unsea.hasPostQuantumKeys(keys) ? { qpub: keys.qpub } : {}),
       // A hybrid (ECDSA + ML-DSA) signature when the account is post-quantum.
       sig: await unsea.signMessage(claimText(gameId, peerId, username.value), keys),
@@ -263,10 +289,19 @@ export function useIdentity() {
     if (claim.qpub !== undefined && typeof claim.qpub !== 'string') return null
     try {
       const record = await findRecord(claim.name, open, 5000)
-      if (!record || record.pub !== claim.pub) return null
-      // A post-quantum account's claim must be signed with its post-quantum
-      // key too (verifyMessage refuses a plain signature once qpub is given).
-      const keys = isPostQuantumRecord(record) ? { pub: record.pub, qpub: record.qpub } : record.pub
+      if (!record) return null
+      let keys: any
+      if (claim.voucher) {
+        // Playing in Loft: signed with Chess's own key for them, which their account vouches for.
+        if (!await checkVoucher(claim.voucher, claim.pub, { alias: record.alias, pub: record.pub, ...(isPostQuantumRecord(record) ? { qpub: record.qpub } : {}) })) return null
+        keys = claim.voucher.key.qpub ? { pub: claim.pub, qpub: claim.voucher.key.qpub } : claim.pub
+        if (claim.qpub !== undefined && claim.qpub !== claim.voucher.key.qpub) return null
+      } else {
+        if (record.pub !== claim.pub) return null
+        // A post-quantum account's claim must be signed with its post-quantum
+        // key too (verifyMessage refuses a plain signature once qpub is given).
+        keys = isPostQuantumRecord(record) ? { pub: record.pub, qpub: record.qpub } : record.pub
+      }
       if (!await unsea.verifyMessage(claimText(gameId, peerId, claim.name), claim.sig, keys)) return null
       return record.alias
     } catch {
@@ -275,6 +310,7 @@ export function useIdentity() {
   }
 
   const logout = async () => {
+    if (IN_LOFT) return // Loft signs in and out.
     username.value = ''
     currentIdentity.value = null
     publicKeys.value = null
@@ -300,6 +336,7 @@ export function useIdentity() {
     currentIdentity,
     isAuthenticated,
     username,
+    voucher,
     publicKeys,
     initializeIdP,
     createIdentity,

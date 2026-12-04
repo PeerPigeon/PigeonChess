@@ -413,24 +413,30 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
     }
   }
 
-  /** The signed-in player's games (or this browser's, when nobody is signed in), wherever they were played. */
-  const loadGames = async (): Promise<any[]> => {
+  /**
+   * The signed-in player's games (or this browser's, when nobody is signed in), wherever they were played.
+   * `also`: other keys of the same person to read games from (in Loft: the account's own, from the site).
+   */
+  const loadGames = async (also: string[] = []): Promise<any[]> => {
     const games = await playerGames()
     if (!games) return []
     const records = await games.room.list('frozen')
     // Only records this player signed (the servers already take nothing else in this room).
     const mine = records.filter((r: any) => r.key.startsWith('chess-game:') && r.signer === games.signer && r.value).map((r: any) => r.value)
     // Signed in: the games this browser kept signed out too (before signing in), from its own room.
-    if (browserSigner && browserSigner !== games.signer && node) {
-      const room = await node.openStorage(`pigeonchess:games:${browserSigner}`, { owner: browserSigner }).catch(() => null)
+    for (const other of new Set([browserSigner, ...also])) {
+      if (!other || other === games.signer || !node) continue
+      const room = await node.openStorage(`pigeonchess:games:${other}`, { owner: other }).catch(() => null)
       if (room) {
         try {
           const here = await room.list('frozen')
-          mine.push(...here.filter((r: any) => r.key.startsWith('chess-game:') && r.signer === browserSigner && r.value).map((r: any) => r.value))
+          mine.push(...here.filter((r: any) => r.key.startsWith('chess-game:') && r.signer === other && r.value).map((r: any) => r.value))
         } catch { /* the account's games, at least */ } finally { room.close?.() }
       }
     }
-    return mine
+    // Once each (a game kept under two of the person's keys).
+    const seen = new Set<string>()
+    return mine.filter((g: any) => !seen.has(g.gameId) && !!seen.add(g.gameId))
   }
 
   // The tournaments: kept in this mesh's own storage, which every peer in the room syncs with its

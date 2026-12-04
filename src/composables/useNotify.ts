@@ -1,5 +1,6 @@
 import { computed, ref, type Ref } from 'vue'
 import type { Settings } from '@/types'
+import { IN_LOFT } from '../utils/loft'
 
 /**
  * Notifications: "Your move" and "Your game started", nothing else (no move
@@ -43,7 +44,8 @@ function isInstalled(): boolean {
 }
 
 export function useNotify(settings: Ref<Settings>) {
-  const available = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
+  // Not in Loft: the app's frame has no origin of its own, so no service worker (reading it throws there).
+  const available = !IN_LOFT && typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
   const installed = isInstalled()
   const permission = ref<NotificationPermission>(available ? Notification.permission : 'denied')
   const subscription = ref<PushSubscriptionJSON | null>(null)
