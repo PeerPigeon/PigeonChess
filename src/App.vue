@@ -1,6 +1,6 @@
 <template>
   <div id="app" class="app">
-    <header class="topbar">
+    <header class="topbar" :class="{ 'in-loft': IN_LOFT }">
       <!-- In Loft: no name, status or account here (Loft shows them); the player count stays. -->
       <button v-if="!IN_LOFT" type="button" class="brand" title="Home" aria-label="PigeonChess, home" @click="goHome">
         <img src="/pigeonlogo.svg" alt="" class="brand-mark" />
@@ -5108,6 +5108,11 @@ onUnmounted(() => {
   background: var(--paper);
   position: relative;
   z-index: 20;
+}
+
+/* In Loft: no line under the top bar. */
+.topbar.in-loft {
+  border-bottom: 0;
 }
 
 .brand {
