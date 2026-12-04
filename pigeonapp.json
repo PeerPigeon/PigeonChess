@@ -2,7 +2,7 @@
   "name": "pigeonchess",
   "title": "Chess",
   "description": "Peer-to-peer chess: play anyone on the mesh or the computer, puzzles and tournaments, as your PigeonIdP name. The same games as chess.peer.ooo.",
-  "icon": "icon-192.png",
+  "icon": "loft-icon.svg",
   "shelfIcon": "chess-knight",
   "permissions": [
     "identity",
