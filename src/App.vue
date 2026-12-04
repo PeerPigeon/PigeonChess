@@ -1,15 +1,16 @@
 <template>
   <div id="app" class="app">
     <header class="topbar">
-      <button type="button" class="brand" title="Home" aria-label="PigeonChess, home" @click="goHome">
+      <!-- In Loft: no name, status or account here (Loft shows them); the player count stays. -->
+      <button v-if="!IN_LOFT" type="button" class="brand" title="Home" aria-label="PigeonChess, home" @click="goHome">
         <img src="/pigeonlogo.svg" alt="" class="brand-mark" />
         <span class="wordmark">PigeonChess</span>
       </button>
 
       <p class="net" :class="statusClass" role="status">
-        <span class="net-dot" aria-hidden="true" :title="statusText"></span>
-        <span class="net-text">{{ statusText }}</span>
-        <span v-if="isConnected" class="net-peers">
+        <span v-if="!IN_LOFT" class="net-dot" aria-hidden="true" :title="statusText"></span>
+        <span v-if="!IN_LOFT" class="net-text">{{ statusText }}</span>
+        <span v-if="isConnected" class="net-peers" :class="{ alone: IN_LOFT }">
           {{ otherPeersCount }}<span class="net-peers-word">{{ otherPeersCount === 1 ? '\u00a0player' : '\u00a0players' }}</span> online
         </span>
       </p>
@@ -19,9 +20,9 @@
         <button class="nav-link" @click="showTournaments = true; void tournaments.refresh(); showMenu = false">Tournaments</button>
         <button class="nav-link" @click="showHistory = true; showMenu = false">History</button>
         <button class="nav-link" @click="showSettings = true; showMenu = false">Settings</button>
-        <span v-if="isAuthenticated" class="nav-user">
+        <span v-if="isAuthenticated && !IN_LOFT" class="nav-user">
           <span class="nav-username">{{ identityUsername }}</span>
-          <button v-if="!IN_LOFT" class="nav-link" @click="handleLogout(); showMenu = false">Log out</button>
+          <button class="nav-link" @click="handleLogout(); showMenu = false">Log out</button>
         </span>
         <button v-else-if="!IN_LOFT" class="nav-link nav-login" @click="loginMode = 'login'; loginError = ''; showLoginModal = true; showMenu = false">Log in</button>
       </nav>
@@ -5187,6 +5188,10 @@ onUnmounted(() => {
 .net-peers {
   padding-left: 0.5rem;
   border-left: 1px solid var(--line);
+}
+.net-peers.alone {
+  padding-left: 0;
+  border-left: 0;
 }
 
 @keyframes blink {
