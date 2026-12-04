@@ -649,7 +649,8 @@
     </div>
 
     <button v-if="soundBlocked && settings.soundEnabled !== false" class="sound-unlock" type="button" @click="unlockSound">Tap for sound</button>
-    <footer class="build-footer"><a :href="FEATURE_NOTES" title="What's new">Build {{ BUILD }}</a></footer>
+    <!-- Not in Loft: the page fits without scrolling there. -->
+    <footer v-if="!IN_LOFT" class="build-footer"><a :href="FEATURE_NOTES" title="What's new">Build {{ BUILD }}</a></footer>
   </div>
 </template>
 
