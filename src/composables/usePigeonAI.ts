@@ -358,6 +358,9 @@ export function startLocalAI(local: LocalAIPrefs, file?: File, deviceOnly = fals
           room: local.offer ? 'offers' : ownRoom(),
           model: local.model!,
           ...(file ? { localFile: file } : {}),
+          // On this device alone: no other peer holds a part of it or answers for it, and nothing waits
+          // on peers (or on the storage servers) before it reads the model and plays.
+          alone: true,
           // All of it here: kept whole, held whole (no cap but the browser's), ahead of anyone else.
           server: true,
           serveWholeModel: true,
