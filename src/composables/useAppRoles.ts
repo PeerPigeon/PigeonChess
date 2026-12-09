@@ -49,7 +49,7 @@ function rolesRoomOpen(): Promise<Room | null> {
     room = (async () => {
       if (!open || !ownerKey) return null
       const owner = await ownerKey(APP_OWNER)
-      if (!owner) return null
+      if (!owner) { console.info(`[roles] ${APP_OWNER}'s account not found yet`); return null }
       const r = await open(rolesRoom(APP_NETWORK), { owner })
       r.on?.('change', () => { known.clear(); rolesChanged.value++ })
       return r
@@ -60,23 +60,32 @@ function rolesRoomOpen(): Promise<Room | null> {
   return room
 }
 
-/** Whether a name is an admin of the app (false when it can't be told). */
+/** Whether a name is an admin of the app. */
 export async function isAppAdmin(alias: string): Promise<boolean> {
+  return (await appAdmin(alias)) === true
+}
+
+/**
+ * Whether a name is an admin of the app, or null when it can't be told yet (the mesh not started, the
+ * owner's account or the storage servers not reached): ask again later.
+ */
+export async function appAdmin(alias: string): Promise<boolean | null> {
   const name = String(alias || '').toLowerCase()
   if (!name) return false
   const had = known.get(name)
   if (had && Date.now() - had.at < KEEP_MS) return had.admin
   const r = await rolesRoomOpen()
-  if (!r) return false
+  if (!r) { console.info('[roles] the owner\'s roles room is not reachable yet'); return null }
   const key = `r/${await roleTag(APP_NETWORK, name)}`
   // A room just opened isn't linked to its storage servers for some seconds: until then a read has nothing.
   const until = Date.now() + 15_000
   while (r.serverCount && r.serverCount() === 0 && Date.now() < until) await new Promise((res) => setTimeout(res, 300))
-  if (r.serverCount && r.serverCount() === 0) return false
+  if (r.serverCount && r.serverCount() === 0) { console.info('[roles] no storage server linked yet'); return null }
   let value: unknown = null
-  try { value = (await r.fetch('public', key))?.value ?? null } catch { value = null }
+  try { value = (await r.fetch('public', key))?.value ?? null } catch { console.info('[roles] the servers did not answer'); return null }
   const v = value as { alias?: unknown; roles?: unknown } | null
   const admin = !!v && typeof v.alias === 'string' && v.alias.toLowerCase() === name && Array.isArray(v.roles) && v.roles.includes('admin')
   known.set(name, { admin, at: Date.now() })
+  console.info(`[roles] ${name}: ${admin ? 'admin' : 'not an admin'}`)
   return admin
 }

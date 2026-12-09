@@ -701,7 +701,7 @@ import type { ChessMessage, GameHistoryEntry } from './types'
 import { saveToLocalStorage, loadFromLocalStorage } from './utils/helpers'
 import { getOpeningName } from './utils/openings'
 import { IN_LOFT, loft, ownFile, ownWorker } from './utils/loft'
-import { isAppAdmin, rolesChanged, setRoleSources } from './composables/useAppRoles'
+import { appAdmin, isAppAdmin, rolesChanged, setRoleSources } from './composables/useAppRoles'
 import { getRandomPuzzle, type ChessPuzzle } from './utils/puzzles'
 
 // Identity
@@ -1292,11 +1292,20 @@ setRoleSources(
   (alias) => accountKey(alias, openAccountRoom),
 )
 const amAdmin = ref(false)
-watch([isAuthenticated, identityUsername, rolesChanged], async () => {
+// Checked once signed in and connected; while it can't be told yet (the storage servers still being
+// reached), asked again every 10 s.
+let adminRetry: ReturnType<typeof setTimeout> | null = null
+const checkAdmin = async () => {
+  if (adminRetry) { clearTimeout(adminRetry); adminRetry = null }
   const name = isAuthenticated.value ? identityUsername.value : ''
-  const admin = !!name && (await isAppAdmin(name))
-  if (name === (isAuthenticated.value ? identityUsername.value : '')) amAdmin.value = admin
-}, { immediate: true })
+  if (!name) { amAdmin.value = false; return }
+  if (!isConnected.value) return
+  const admin = await appAdmin(name)
+  if (name !== (isAuthenticated.value ? identityUsername.value : '')) return
+  if (admin === null) { adminRetry = setTimeout(() => { void checkAdmin() }, 10_000); return }
+  amAdmin.value = admin
+}
+watch([isAuthenticated, identityUsername, rolesChanged, isConnected], () => { void checkAdmin() }, { immediate: true })
 const OUTAGE_FRESH_MS = 2 * 60_000
 const outageText = (network: string, at: number) => `demo-outage:${network}:${at}`
 const outageAllowed = computed(() => !!settings.value.networkName && settings.value.networkName !== 'global')
