@@ -474,7 +474,7 @@
       :board-themes="boardThemes"
       :piece-themes="pieceThemes"
       :peer-id="myPeerId"
-      :demo="demoMode"
+      :demo="amAdmin"
       :demo-allowed="outageAllowed"
       :demo-supported="outageSupported"
       :relays-cut="relayPaused"
@@ -701,6 +701,7 @@ import type { ChessMessage, GameHistoryEntry } from './types'
 import { saveToLocalStorage, loadFromLocalStorage } from './utils/helpers'
 import { getOpeningName } from './utils/openings'
 import { IN_LOFT, loft, ownFile, ownWorker } from './utils/loft'
+import { isAppAdmin, rolesChanged, setRoleSources } from './composables/useAppRoles'
 import { getRandomPuzzle, type ChessPuzzle } from './utils/puzzles'
 
 // Identity
@@ -713,6 +714,7 @@ const {
   createIdentity,
   loadIdentity,
   logout: logoutIdentity,
+  accountKey,
   signPlayerClaim,
   verifyPlayerClaim
 } = useIdentity()
@@ -1278,20 +1280,49 @@ const localAIPrefs = computed<LocalAIPrefs>(() => settings.value.pigeonAILocal ?
 const setLocalAIPrefs = (p: LocalAIPrefs) => { settings.value.pigeonAILocal = { ...p } }
 const loadLocalAI = (file?: File) => startLocalAI(localAIPrefs.value, file, settings.value.pigeonAIDeviceOnly === true)
 /**
- * A demo of a room whose relays are gone ("what if AWS went down"): Settings → Network, shown with ?demo in
- * the address, on a network of your own (not global). Cutting the relays closes every page's connection
- * to them in this room (the word goes peer to peer, which needs no relay); games and chat between players
- * already connected go on, and nobody new can find the room until the relays are back.
+ * A demo of a room whose relays are gone ("what if AWS went down"), for the app's admins only (named by its
+ * owner in the PeerPigeon Console: useAppRoles): Settings → Network, on a network of their own (not global).
+ * Cutting the relays closes every page's connection to them in this room (the word goes peer to peer, which
+ * needs no relay); games and chat between players already connected go on, and nobody new can find the room
+ * until the relays are back. Each page acts on the word only when it is signed by an account that is an admin
+ * (and recent); everyone else's is ignored.
  */
-const demoMode = (() => { try { return new URLSearchParams(location.search).has('demo') } catch { return false } })()
+setRoleSources(
+  (room, options) => openAccountRoom(room, options) as never,
+  (alias) => accountKey(alias, openAccountRoom),
+)
+const amAdmin = ref(false)
+watch([isAuthenticated, identityUsername, rolesChanged], async () => {
+  const name = isAuthenticated.value ? identityUsername.value : ''
+  const admin = !!name && (await isAppAdmin(name))
+  if (name === (isAuthenticated.value ? identityUsername.value : '')) amAdmin.value = admin
+}, { immediate: true })
+const OUTAGE_FRESH_MS = 2 * 60_000
+const outageText = (network: string, at: number) => `demo-outage:${network}:${at}`
 const outageAllowed = computed(() => !!settings.value.networkName && settings.value.networkName !== 'global')
 const outageSupported = computed(() => isInitialized.value && canPauseRelay())
-const applyOutage = (on: boolean, tellRoom: boolean) => {
+const applyOutage = async (on: boolean, tellRoom: boolean) => {
   if (on === relayPaused.value) return
-  if (!pauseRelay(on)) return
-  if (tellRoom) void broadcast(JSON.stringify({ type: 'demo_outage', on, network: settings.value.networkName, at: Date.now() }), false).catch(() => {})
+  if (tellRoom) {
+    const at = Date.now()
+    const network = settings.value.networkName
+    const claim = await signPlayerClaim(outageText(network, at), on ? 'cut' : 'back').catch(() => null)
+    if (!claim) return
+    if (!pauseRelay(on)) return
+    void broadcast(JSON.stringify({ type: 'demo_outage', on, network, at, claim }), false).catch(() => {})
+    return
+  }
+  pauseRelay(on)
 }
-const cutRelays = (on: boolean) => { if (outageAllowed.value) applyOutage(on, true) }
+const cutRelays = (on: boolean) => { if (outageAllowed.value && amAdmin.value) void applyOutage(on, true) }
+/** Someone's word to cut the relays (or bring them back): acted on only when an admin signed it, lately. */
+async function onOutageWord(message: { on: boolean; network: string; at?: unknown; claim?: unknown }) {
+  const at = Number(message.at)
+  if (!Number.isFinite(at) || Math.abs(Date.now() - at) > OUTAGE_FRESH_MS) return
+  const name = await verifyPlayerClaim(message.claim, outageText(message.network, at), message.on ? 'cut' : 'back', dhtGet, openAccountRoom).catch(() => null)
+  if (!name || !(await isAppAdmin(name))) return
+  if (message.network === settings.value.networkName && outageAllowed.value) void applyOutage(message.on, false)
+}
 // Another network (or global): the relays come back.
 watch(() => settings.value.networkName, () => { if (relayPaused.value) pauseRelay(false) })
 
@@ -4775,7 +4806,7 @@ const handleMessage = async (event: any) => {
     
     // The relays cut (or back) for the whole room, from a demo (see cutRelays).
     if (message.type === 'demo_outage') {
-      if (typeof message.on === 'boolean' && message.network === settings.value.networkName && outageAllowed.value) applyOutage(message.on, false)
+      if (typeof message.on === 'boolean' && message.network === settings.value.networkName && outageAllowed.value) void onOutageWord(message as never)
       return
     }
 

@@ -344,6 +344,8 @@ export function useIdentity() {
     logout,
     lookupPlayer,
     signPlayerClaim,
+    /** An account's public key, by its name (null when the servers don't know it). */
+    accountKey: async (alias: string, open?: OpenRoom) => (await findRecord(alias, open, 8000).catch(() => null))?.pub ?? null,
     verifyPlayerClaim
   }
 }
