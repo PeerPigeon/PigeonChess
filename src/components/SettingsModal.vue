@@ -102,6 +102,13 @@
           v-model="settings.networkName"
           placeholder="Network name"
         />
+        <template v-if="peerId">
+          <p class="description you-label">Your id on the {{ settings.networkName || 'global' }} network:</p>
+          <div class="you">
+            <code class="peer-id">{{ peerId }}</code>
+            <button type="button" class="copy" @click="copyId">{{ copied ? 'Copied' : 'Copy' }}</button>
+          </div>
+        </template>
       </div>
 
       <div v-if="pigeonAI.here" class="settings-section">
@@ -379,9 +386,15 @@ interface Props {
   notificationsStatus?: string
   notificationsTestResult?: string
   timeControls?: { id: string; name: string; display: string; minutes: number; increment: number }[]
+  /** This page's id on the network (shown here, not in the lobby). */
+  peerId?: string
 }
 
 const props = defineProps<Props>()
+const copied = ref(false)
+const copyId = async () => {
+  try { await navigator.clipboard.writeText(props.peerId || ''); copied.value = true; setTimeout(() => { copied.value = false }, 1500) } catch { /* not allowed here */ }
+}
 const pigeonAI = usePigeonAI()
 /** PigeonAI's network for the chess network typed above. */
 const aiNet = computed(() => pigeonAINetwork(props.settings.networkName || 'global', props.settings.pigeonAIRoom || 'global'))
@@ -498,6 +511,11 @@ const toggleMuteUrl = (url: string) => {
 </script>
 
 <style scoped>
+.you-label { margin: 0.75rem 0 0.25rem; }
+.you { display: flex; align-items: center; gap: 0.6rem; }
+.you .copy { flex: none; }
+.peer-id { overflow-wrap: anywhere; word-break: break-all; font-size: 0.8rem; }
+.copy { padding: 0.15rem 0.6rem; font-size: 0.8rem; border: 1px solid var(--line-strong, currentColor); border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
 .settings-modal {
   width: min(100%, 600px);
 }

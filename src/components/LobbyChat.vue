@@ -8,7 +8,7 @@
     </button>
     <div v-if="chat.open.value" class="chat-body">
       <ol ref="list" class="chat-list" aria-live="polite">
-        <li v-if="!chat.messages.value.length" class="empty">Nobody has said anything here yet. Say hello, or ask for a game. Mention PigeonAI to get an answer from it.</li>
+        <li v-if="!chat.messages.value.length" class="empty">Nobody has said anything here yet.{{ signedIn ? ' Say hello, or ask for a game. Mention PigeonAI to get an answer from it.' : '' }}</li>
         <li v-for="m in chat.messages.value" :key="m.key" :class="{ mine: m.signer === me, bot: !!m.bot }">
           <span class="who">{{ m.bot ? `${m.bot}` : m.name }}<small v-if="m.bot"> via {{ m.name }}</small></span>
           <span class="when">{{ time(m.at) }}</span>
@@ -16,10 +16,13 @@
           <p class="text">{{ m.text }}</p>
         </li>
       </ol>
-      <form class="chat-form" @submit.prevent="send">
+      <form v-if="signedIn" class="chat-form" @submit.prevent="send">
         <input v-model="draft" type="text" maxlength="300" :placeholder="`Message ${room}`" aria-label="Message" autocomplete="off" />
         <button class="send" type="submit" :disabled="!draft.trim()">Send</button>
       </form>
+      <p v-else class="signin">
+        <button type="button" class="link" @click="emit('login')">Log in</button> to chat.
+      </p>
       <p v-if="note || props.note" class="note">{{ note || props.note }}</p>
     </div>
   </section>
@@ -29,8 +32,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useLobbyChat, sendLobbyChat, muteInChat, setChatOpen } from '@/composables/useLobbyChat'
 
-const props = defineProps<{ room: string; name: string; note?: string }>()
-const emit = defineEmits<{ sent: [text: string] }>()
+const props = defineProps<{ room: string; name: string; note?: string; signedIn: boolean }>()
+const emit = defineEmits<{ sent: [text: string]; login: [] }>()
 const chat = useLobbyChat()
 const me = computed(() => chat.signer())
 const draft = ref('')
@@ -62,6 +65,8 @@ watch(() => [chat.messages.value.length, chat.open.value], async () => {
 .chat-body { border-top: 1px solid var(--line); padding: 0.5rem 0.8rem 0.7rem; }
 .chat-list { list-style: none; margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; }
 .chat-list li { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0 0.4rem; font-size: 0.9rem; }
+.signin { margin: 0; padding: 0.6rem 0.8rem; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 0.9rem; }
+.signin .link { padding: 0; border: 0; background: transparent; color: var(--go); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .chat-list .empty { display: block; color: var(--ink-2); font-size: 0.85rem; }
 .who { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .who small { font-weight: 400; color: var(--ink-2); }

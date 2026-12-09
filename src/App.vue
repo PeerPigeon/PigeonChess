@@ -330,9 +330,7 @@
           </template>
           </template>
 
-          <p class="you">You are <code :title="myPeerId">{{ formatPeerId(myPeerId) }}</code> on the {{ settings.networkName || 'global' }} network.</p>
-
-          <LobbyChat :room="settings.networkName || 'global'" :name="chatName" :note="lobbyChatNote" @sent="onLobbyChatSent" />
+          <LobbyChat :room="settings.networkName || 'global'" :name="chatName" :note="lobbyChatNote" :signed-in="isAuthenticated" @sent="onLobbyChatSent" @login="loginMode = 'login'; loginError = ''; showLoginModal = true" />
 
           <p v-if="error" class="alert">{{ error }}</p>
         </div>
@@ -470,6 +468,7 @@
       :settings="settings"
       :board-themes="boardThemes"
       :piece-themes="pieceThemes"
+      :peer-id="myPeerId"
       @close="showSettings = false"
       @reset="resetToDefaults"
       @add-url="addSignalingUrl"
@@ -674,7 +673,7 @@ import PigeonAIStatus from './components/PigeonAIStatus.vue'
 import PigeonAIJoin from './components/PigeonAIJoin.vue'
 import LocalAIPanel from './components/LocalAIPanel.vue'
 import LobbyChat from './components/LobbyChat.vue'
-import { startLobbyChat, sendLobbyChat, onLobbyMention, answered, botSaidSince } from './composables/useLobbyChat'
+import { startLobbyChat, sendLobbyChat, onLobbyMention, answered, botSaidSince, setChatClaims } from './composables/useLobbyChat'
 import TournamentsView from './components/TournamentsView.vue'
 import { engineLevel } from './utils/engineLevels'
 import { useTournaments } from './composables/useTournaments'
@@ -1274,6 +1273,12 @@ const chatName = computed(() => identityUsername.value || `Guest ${(chatGuestKey
  * room's chat). A device in the room where PigeonAI (or Local AI) is ready answers it after a few
  * seconds if nothing has by then: once, said in the chat as PigeonAI, via that device's player.
  */
+// Only signed-in players chat: each message is signed with the account (as a game's player claim, over the
+// message's key and text), and shown once that checks out (useLobbyChat).
+setChatClaims(
+  (key, text) => signPlayerClaim(`lobby-chat:${key}`, text),
+  (claim, key, text) => verifyPlayerClaim(claim, `lobby-chat:${key}`, text, dhtGet, openAccountRoom),
+)
 const answering = new Set<string>()
 onLobbyMention((m) => {
   if (!pigeonAI.ready.value || answering.has(m.key)) return
