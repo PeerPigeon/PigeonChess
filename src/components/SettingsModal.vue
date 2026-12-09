@@ -111,9 +111,9 @@
         </template>
         <div v-if="demo" class="demo">
           <p class="description"><b>Demo: what if the relays went down?</b> Cuts every player in this room off the relays. Games and chat between players already here go on, peer to peer; nobody new can join until they're back.</p>
-          <p v-if="!demoSupported" class="description">Not in this build yet (it needs a newer PeerPigeon).</p>
-          <p v-else-if="!demoAllowed" class="description">Pick a network of your own above (not global) to try it.</p>
-          <button v-else type="button" class="secondary" @click="emit('cutRelays', !relaysCut)">{{ relaysCut ? 'Bring the relays back' : 'Cut the relays' }}</button>
+          <button type="button" class="demo-button" :disabled="!demoSupported || !demoAllowed" @click="emit('cutRelays', !relaysCut)">{{ relaysCut ? 'Bring the relays back' : 'Cut the relays' }}</button>
+          <p v-if="!demoSupported" class="description demo-why">Not in this build yet (it needs a newer PeerPigeon).</p>
+          <p v-else-if="!demoAllowed" class="description demo-why">Pick a network of your own above (not global) to use it.</p>
         </div>
       </div>
 
@@ -524,7 +524,11 @@ const toggleMuteUrl = (url: string) => {
 
 <style scoped>
 .you-label { margin: 0.75rem 0 0.25rem; }
-.demo { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px dashed var(--line-strong, currentColor); }
+.demo { margin-top: 1rem; padding: 0.9rem 1rem; border: 2px solid #d9a326; border-radius: 10px; background: rgba(217, 163, 38, 0.12); }
+.demo .description { margin-top: 0; }
+.demo-button { margin-top: 0.4rem; padding: 0.55rem 1.1rem; border: 0; border-radius: 8px; background: #d9a326; color: #1b1406; font: inherit; font-weight: 700; cursor: pointer; }
+.demo-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.demo-why { margin: 0.5rem 0 0; font-size: 0.85rem; }
 .you { display: flex; align-items: center; gap: 0.6rem; }
 .you .copy { flex: none; }
 .peer-id { overflow-wrap: anywhere; word-break: break-all; font-size: 0.8rem; }
