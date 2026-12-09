@@ -45,6 +45,11 @@
       </button>
     </header>
 
+    <div v-if="relayPaused" class="outage" role="status">
+      <span><b>Relays cut (demo).</b> Players already here keep playing and chatting, peer to peer. Nobody new can find {{ settings.networkName }} until they're back.</span>
+      <button type="button" class="btn" @click="cutRelays(false)">Bring them back</button>
+    </div>
+
     <main class="main">
       <!-- Replay -->
       <section v-if="isReplayMode && replayGame" class="table">
@@ -469,6 +474,11 @@
       :board-themes="boardThemes"
       :piece-themes="pieceThemes"
       :peer-id="myPeerId"
+      :demo="demoMode"
+      :demo-allowed="outageAllowed"
+      :demo-supported="outageSupported"
+      :relays-cut="relayPaused"
+      @cut-relays="cutRelays"
       @close="showSettings = false"
       @reset="resetToDefaults"
       @add-url="addSignalingUrl"
@@ -766,6 +776,9 @@ const {
   connect,
   sendMessage: rawSendMessage,
   broadcast,
+  relayPaused,
+  pauseRelay,
+  canPauseRelay,
   onMessage,
   onPeerConnect,
   dhtPut,
@@ -798,7 +811,7 @@ const prepareSeat = () => {
 }
 prepareSeat()
 /** Messages that are not about a game (finding one, presence): never sealed. */
-const NOT_SEALED = new Set(['matchmaking', 'matchOffer', 'matchAccept', 'matchDecline', 'matchCancel', 'peer_presence', 'sealed'])
+const NOT_SEALED = new Set(['matchmaking', 'matchOffer', 'matchAccept', 'matchDecline', 'matchCancel', 'peer_presence', 'sealed', 'demo_outage'])
 const typeOf = (message: string) => { try { return String(JSON.parse(message)?.type ?? '') } catch { return '' } }
 /** Sends to a peer; a message about the current game to its opponent goes sealed. */
 const sendMessage = async (peerId: string, message: string) => {
@@ -1264,6 +1277,24 @@ const choosePigeonAIShare = (how: 'lend' | 'pay') => {
 const localAIPrefs = computed<LocalAIPrefs>(() => settings.value.pigeonAILocal ?? { source: 'file' })
 const setLocalAIPrefs = (p: LocalAIPrefs) => { settings.value.pigeonAILocal = { ...p } }
 const loadLocalAI = (file?: File) => startLocalAI(localAIPrefs.value, file, settings.value.pigeonAIDeviceOnly === true)
+/**
+ * A demo of a room whose relays are gone ("what if AWS went down"): Settings → Network, shown with ?demo in
+ * the address, on a network of your own (not global). Cutting the relays closes every page's connection
+ * to them in this room (the word goes peer to peer, which needs no relay); games and chat between players
+ * already connected go on, and nobody new can find the room until the relays are back.
+ */
+const demoMode = (() => { try { return new URLSearchParams(location.search).has('demo') } catch { return false } })()
+const outageAllowed = computed(() => !!settings.value.networkName && settings.value.networkName !== 'global')
+const outageSupported = computed(() => isInitialized.value && canPauseRelay())
+const applyOutage = (on: boolean, tellRoom: boolean) => {
+  if (on === relayPaused.value) return
+  if (!pauseRelay(on)) return
+  if (tellRoom) void broadcast(JSON.stringify({ type: 'demo_outage', on, network: settings.value.networkName, at: Date.now() }), false).catch(() => {})
+}
+const cutRelays = (on: boolean) => { if (outageAllowed.value) applyOutage(on, true) }
+// Another network (or global): the relays come back.
+watch(() => settings.value.networkName, () => { if (relayPaused.value) pauseRelay(false) })
+
 /** Who you are in the lobby's chat: your account's name, else a guest by this page's id. */
 // (A guest's: from this browser's key, which stays across reloads, unlike the page's peer id.)
 const chatGuestKey = ref('')
@@ -3356,12 +3387,14 @@ const abandonGame = async (reason: 'peer_disconnect', loser: 'me' | 'opponent') 
 const statusClass = computed(() => {
   if (!isInitialized.value) return 'status-disconnected'
   if (!isConnected.value) return 'status-connecting'
+  if (relayPaused.value) return 'status-cut'
   return 'status-connected'
 })
 
 const statusText = computed(() => {
   if (!isInitialized.value) return 'Starting'
   if (!isConnected.value) return 'Connecting'
+  if (relayPaused.value) return 'Relays cut'
   return 'Connected'
 })
 
@@ -4740,6 +4773,12 @@ const handleMessage = async (event: any) => {
       return
     }
     
+    // The relays cut (or back) for the whole room, from a demo (see cutRelays).
+    if (message.type === 'demo_outage') {
+      if (typeof message.on === 'boolean' && message.network === settings.value.networkName && outageAllowed.value) applyOutage(message.on, false)
+      return
+    }
+
     // Handle peer presence messages
     if (message.type === 'peer_presence') {
       if (message.peerId && message.peerId !== myPeerId.value && typeof message.peerId === 'string' && message.peerId.length > 0) {
@@ -5189,6 +5228,10 @@ onUnmounted(() => {
 
 .status-connected .net-dot {
   background: var(--sheen);
+}
+
+.status-cut .net-dot {
+  background: #d9a326;
 }
 
 .status-connecting .net-dot {
@@ -6137,6 +6180,21 @@ a.btn {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
 }
+
+.outage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--warn-bg, #fff3cd);
+  color: var(--warn-ink, #5c4400);
+  border-bottom: 1px solid var(--line-strong);
+  font-size: 0.9rem;
+}
+:root[data-theme="dark"] .outage { background: #3a2f12; color: #f3dfa6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .outage { background: #3a2f12; color: #f3dfa6; } }
 
 .you {
   margin-top: auto;

@@ -109,6 +109,12 @@
             <button type="button" class="copy" @click="copyId">{{ copied ? 'Copied' : 'Copy' }}</button>
           </div>
         </template>
+        <div v-if="demo" class="demo">
+          <p class="description"><b>Demo: what if the relays went down?</b> Cuts every player in this room off the relays. Games and chat between players already here go on, peer to peer; nobody new can join until they're back.</p>
+          <p v-if="!demoSupported" class="description">Not in this build yet (it needs a newer PeerPigeon).</p>
+          <p v-else-if="!demoAllowed" class="description">Pick a network of your own above (not global) to try it.</p>
+          <button v-else type="button" class="secondary" @click="emit('cutRelays', !relaysCut)">{{ relaysCut ? 'Bring the relays back' : 'Cut the relays' }}</button>
+        </div>
       </div>
 
       <div v-if="pigeonAI.here" class="settings-section">
@@ -388,6 +394,11 @@ interface Props {
   timeControls?: { id: string; name: string; display: string; minutes: number; increment: number }[]
   /** This page's id on the network (shown here, not in the lobby). */
   peerId?: string
+  /** ?demo in the address: the relay outage demo. */
+  demo?: boolean
+  demoAllowed?: boolean
+  demoSupported?: boolean
+  relaysCut?: boolean
 }
 
 const props = defineProps<Props>()
@@ -423,6 +434,7 @@ const emit = defineEmits<{
   toggleSound: [enabled: boolean]
   toggleNotifications: [enabled: boolean]
   testNotification: []
+  cutRelays: [on: boolean]
 }>()
 
 const newUrl = ref('')
@@ -512,6 +524,7 @@ const toggleMuteUrl = (url: string) => {
 
 <style scoped>
 .you-label { margin: 0.75rem 0 0.25rem; }
+.demo { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px dashed var(--line-strong, currentColor); }
 .you { display: flex; align-items: center; gap: 0.6rem; }
 .you .copy { flex: none; }
 .peer-id { overflow-wrap: anywhere; word-break: break-all; font-size: 0.8rem; }

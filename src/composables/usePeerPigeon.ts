@@ -141,6 +141,15 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
   const onlinePeerIds = ref<string[]>([])
   const error = ref<string | null>(null)
   const status = ref<any>(null)
+  /** The relays cut on purpose (a demo of a room whose relays are gone): PeerPigeon's pauseRelay. */
+  const relayPaused = ref(false)
+  /** Cut this page off its relays, or bring them back; open links to other players stay. False when it can't. */
+  const pauseRelay = (on: boolean): boolean => {
+    if (!node || typeof node.pauseRelay !== 'function') return false
+    if (on) node.pauseRelay(); else node.resumeRelay()
+    relayPaused.value = on
+    return true
+  }
 
   const messageHandlers = new Set<Listener>()
   const peerConnectHandlers = new Set<(peerId: string) => void>()
@@ -510,6 +519,10 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
   }
 
   return {
+    relayPaused,
+    pauseRelay,
+    /** Whether this PeerPigeon can cut the relays and keep its links (pauseRelay). */
+    canPauseRelay: () => typeof node?.pauseRelay === 'function',
     readyStorage,
     storageSigner,
     tournamentRoom,
