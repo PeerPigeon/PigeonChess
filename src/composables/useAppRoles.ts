@@ -81,11 +81,17 @@ export async function appAdmin(alias: string): Promise<boolean | null> {
   const until = Date.now() + 15_000
   while (r.serverCount && r.serverCount() === 0 && Date.now() < until) await new Promise((res) => setTimeout(res, 300))
   if (r.serverCount && r.serverCount() === 0) { console.info('[roles] no storage server linked yet'); return null }
+  // The servers can be slow to answer a read (answering nothing at first): asked a few times.
   let value: unknown = null
-  try { value = (await r.fetch('public', key))?.value ?? null } catch { console.info('[roles] the servers did not answer'); return null }
+  let answered = false
+  for (let i = 0; i < 5 && value === null; i++) {
+    if (i) await new Promise((res) => setTimeout(res, 1500))
+    try { value = (await r.fetch('public', key))?.value ?? null; answered = true } catch { /* asked again */ }
+  }
+  if (!answered) { console.info('[roles] the servers did not answer'); return null }
   const v = value as { alias?: unknown; roles?: unknown } | null
   const admin = !!v && typeof v.alias === 'string' && v.alias.toLowerCase() === name && Array.isArray(v.roles) && v.roles.includes('admin')
   known.set(name, { admin, at: Date.now() })
-  console.info(`[roles] ${name}: ${admin ? 'admin' : 'not an admin'}`)
+  console.info(`[roles] ${name}: ${admin ? 'admin' : 'not an admin'}${v ? '' : ' (no record for this name)'}`)
   return admin
 }

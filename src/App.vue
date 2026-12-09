@@ -1306,6 +1306,22 @@ const checkAdmin = async () => {
   amAdmin.value = admin
 }
 watch([isAuthenticated, identityUsername, rolesChanged, isConnected], () => { void checkAdmin() }, { immediate: true })
+// Not an admin (or a slow answer taken for no): asked again each minute while signed in.
+setInterval(() => { if (isAuthenticated.value && !amAdmin.value) void checkAdmin() }, 60_000)
+// ?checkadmin=<name>: logs whether that name is an admin, without signing in (for finding out why a
+// switch doesn't show). Reads only what anyone can read.
+{
+  const asked = (() => { try { return new URLSearchParams(location.search).get('checkadmin') } catch { return null } })()
+  if (asked) {
+    const run = async () => {
+      if (!isConnected.value) return
+      const a = await appAdmin(asked)
+      console.info(`[roles] check ${asked}: ${a === null ? 'cannot tell yet' : a ? 'admin' : 'not an admin'}`)
+      if (a === null) setTimeout(run, 10_000)
+    }
+    watch(isConnected, () => { void run() }, { immediate: true })
+  }
+}
 const OUTAGE_FRESH_MS = 2 * 60_000
 const outageText = (network: string, at: number) => `demo-outage:${network}:${at}`
 const outageAllowed = computed(() => !!settings.value.networkName && settings.value.networkName !== 'global')
