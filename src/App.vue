@@ -338,6 +338,13 @@
           <LobbyChat :room="settings.networkName || 'global'" :name="chatName" :note="lobbyChatNote" :signed-in="isAuthenticated" @sent="onLobbyChatSent" @login="loginMode = 'login'; loginError = ''; showLoginModal = true" />
 
           <p v-if="error" class="alert">{{ error }}</p>
+
+          <!-- Last in the panel, its bottom on the board's bottom (margin-top: auto). -->
+          <a class="built-on" href="https://www.peerpigeon.io" target="_blank" rel="noopener">
+            <span class="built-on-mark" aria-hidden="true" v-html="PIGEON_LOGO"></span>
+            <span class="built-on-text">Built on PeerPigeon<small>Peer to peer: your moves go straight to your opponent</small></span>
+            <span class="built-on-arrow" aria-hidden="true">↗</span>
+          </a>
         </div>
       </section>
 
@@ -701,6 +708,8 @@ import type { ChessMessage, GameHistoryEntry } from './types'
 import { saveToLocalStorage, loadFromLocalStorage } from './utils/helpers'
 import { getOpeningName } from './utils/openings'
 import { IN_LOFT, loft, ownFile, ownWorker } from './utils/loft'
+// Inline, so it shows in Loft's frame too (no file of its own there).
+import PIGEON_LOGO from '../public/pigeonlogo.svg?raw'
 import { appAdmin, isAppAdmin, rolesChanged, setRoleSources } from './composables/useAppRoles'
 import { getRandomPuzzle, type ChessPuzzle } from './utils/puzzles'
 
@@ -6236,6 +6245,32 @@ a.btn {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
 }
+
+.built-on {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding: 10px 14px;
+  border-radius: 12px;
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.95rem;
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(110deg, #3b82f6, #22c55e, #eab308, #ec4899, #3b82f6) border-box;
+  background-size: 100% 100%, 300% 100%;
+  animation: built-on-flow 6s linear infinite;
+}
+.built-on:hover { filter: brightness(1.04); }
+.built-on-mark { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #fff; padding: 2px; }
+.built-on-mark :deep(svg) { width: 100%; height: 100%; display: block; }
+.built-on-text small { display: block; font-weight: 500; font-size: 0.8rem; color: var(--ink-2); }
+.built-on-arrow { margin-left: auto; color: var(--ink-2); }
+@keyframes built-on-flow { to { background-position: 0 0, 300% 0; } }
+@media (prefers-reduced-motion: reduce) { .built-on { animation: none; } }
 
 .outage {
   display: flex;
