@@ -511,6 +511,26 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
       return v && typeof v.by === 'string' && typeof v.game === 'string' ? { by: v.by, game: v.game } : null
     })
 
+  /**
+   * Where the link to the storage servers got to, in words, for when an account can't be kept: on a relay
+   * or not, a storage server heard of or not, connected to one or not. Read from the page itself, so a
+   * failure on a phone says which step it stopped at (Dec 12: "No storage server could be reached" on an
+   * iPhone, while the Mac linked in under 4 s).
+   */
+  const storageLinkState = (): string => {
+    try {
+      if (!node) return 'not on the mesh yet'
+      const relay = isConnected.value ? 'on a relay' : 'not on a relay'
+      const servers = (node as any).storageServers
+      if (!servers?.node) return `${relay}; the storage link has not started`
+      const sn = servers.node
+      const isServer = (id: string) => sn.getPeerRole(id) === 'storage'
+      const heard = sn.getDiscoveredPeers().filter(isServer).length
+      const linked = sn.getConnectedPeers().filter(isServer).length
+      return `${relay}; storage servers heard of: ${heard}, connected: ${linked}`
+    } catch { return 'unknown' }
+  }
+
   // A room of its own on the storage servers (PigeonIdP's accounts: pigeonidp/accounts).
   const openAccountRoom = async (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string } | null } = {}) => {
     if (starting) await starting.catch(() => {})
@@ -530,6 +550,7 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
     saveShortLink,
     readShortLink,
     openAccountRoom,
+    storageLinkState,
     mesh,
     isConnected,
     isInitialized,

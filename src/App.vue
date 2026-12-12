@@ -822,6 +822,7 @@ const {
   dhtPut,
   dhtGet,
   openAccountRoom,
+  storageLinkState,
   storageSigner,
   readyStorage,
   tournamentRoom,
@@ -4018,7 +4019,7 @@ const handleLogin = async () => {
       } catch { /* not theirs */ }
       loginError.value = 'That name is taken. If it is yours, log in instead.'
     } else if (error?.code === 'no-servers') {
-      loginError.value = error.message
+      loginError.value = `${error.message} (${storageLinkState()})`
     } else if (loginMode.value === 'register') {
       loginError.value = 'Could not create the account. Try again.'
     } else if (error?.code === 'not-found') {
