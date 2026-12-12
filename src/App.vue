@@ -29,13 +29,13 @@
       <button
         v-if="!IN_LOFT"
         type="button"
-        class="theme-switch"
-        :aria-label="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
-        :title="theme === 'dark' ? 'Light mode' : 'Dark mode'"
-        @click="setTheme(theme === 'dark' ? 'light' : 'dark')"
+        class="share-switch"
+        aria-label="Share PigeonChess"
+        title="Share"
+        data-testid="share"
+        @click="openShare"
       >
-        <svg v-if="theme === 'dark'" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" /></svg>
-        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5V3.5M7.5 7.5 12 3l4.5 4.5M7 11H5.5A1.5 1.5 0 0 0 4 12.5v7A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5H17" /></svg>
       </button>
       <button class="menu-toggle" :aria-expanded="showMenu" :aria-label="showMenu ? 'Close menu' : 'Menu'" @click="showMenu = !showMenu">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -487,7 +487,9 @@
       :relays-cut="relayPaused"
       @cut-relays="cutRelays"
       @close="showSettings = false"
-      @reset="resetToDefaults"
+      :theme-mode="IN_LOFT ? undefined : themeMode"
+      @select-theme-mode="setThemeMode"
+      @reset="resetAll"
       @add-url="addSignalingUrl"
       @remove-url="removeSignalingUrl"
       @select-theme="setBoardTheme"
@@ -597,6 +599,25 @@
         <p>Finish or resign the current game before starting another.</p>
         <div class="sheet-actions">
           <button class="btn btn-go" @click="showAlreadyInGameModal = false">OK</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showShare" class="sheet-backdrop" @click.self="showShare = false" @keydown.esc="showShare = false">
+      <div class="sheet share-sheet" role="dialog" aria-modal="true" aria-labelledby="share-title" data-testid="share-sheet">
+        <h3 id="share-title">Share PigeonChess</h3>
+        <p>Scan the code with a phone's camera, or send the link.</p>
+        <!-- Made here from the link (qrcode-generator): black on white in both themes, so every camera reads it. -->
+        <div class="share-qr" role="img" :aria-label="`QR code for ${siteLink}`" v-html="shareQr"></div>
+        <label class="share-link">
+          <span>Link</span>
+          <input :value="siteLink" readonly data-testid="share-url" @focus="($event.target as HTMLInputElement).select()" />
+        </label>
+        <p v-if="shareNote" class="share-note" role="status">{{ shareNote }}</p>
+        <div class="sheet-actions">
+          <button class="btn" @click="showShare = false">Close</button>
+          <button v-if="canSystemShare" class="btn" @click="systemShare">Share…</button>
+          <button ref="shareCopyButton" class="btn btn-go" data-testid="share-copy" @click="copyShareUrl">{{ shareCopied ? 'Copied' : 'Copy link' }}</button>
         </div>
       </div>
     </div>
@@ -1453,20 +1474,76 @@ const setPlayMode = (mode: PlayMode) => {
   try { localStorage.setItem(PLAY_MODE_KEY, mode) } catch { /* private mode: not remembered */ }
 }
 
-// Light and dark, as on pigeon.peer.ooo: remembered, else the device's choice.
-// index.html sets it before the first paint so the page does not flash.
+// Light and dark: Auto (the device's choice, and its changes), Light or Dark, chosen in Settings. Auto is the
+// default; a choice of Light or Dark made before (the old switch) is kept. index.html sets it before the
+// first paint so the page does not flash.
 const THEME_KEY = 'pigeonchess:theme'
+type ThemeMode = 'auto' | 'light' | 'dark'
+const themeMode = ref<ThemeMode>((() => {
+  try { const t = localStorage.getItem(THEME_KEY); return t === 'light' || t === 'dark' ? t : 'auto' } catch { return 'auto' }
+})())
 const theme = ref<'light' | 'dark'>(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
 // A captured piece's picture: black ones on the night panel come with a white outline drawn in (so they
 // show in every browser, not only where a CSS filter on an image works).
 const capturedSrc = (colour: string, piece: string) =>
   colour === 'b' && theme.value === 'dark' ? `/pieces/edged/b${piece}.svg?v=2` : `/pieces/${colour}${piece}.svg`
+const darkQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
+const deviceTheme = (): 'light' | 'dark' => (darkQuery?.matches ? 'dark' : 'light')
+/** Shows the page light or dark (and nothing is remembered). */
 const setTheme = (next: 'light' | 'dark') => {
   theme.value = next
   document.documentElement.dataset.theme = next
   document.documentElement.style.colorScheme = next
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'dark' ? '#14191d' : '#e9ecee')
-  try { localStorage.setItem(THEME_KEY, next) } catch { /* private mode: not remembered */ }
+}
+/** Auto, Light or Dark, from Settings: remembered (Auto by forgetting the choice), and shown at once. */
+const setThemeMode = (mode: ThemeMode) => {
+  themeMode.value = mode
+  try { if (mode === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, mode) } catch { /* private mode: not remembered */ }
+  setTheme(mode === 'auto' ? deviceTheme() : mode)
+}
+// Auto follows the device when it changes (sunset, or the setting changed): the system says so, nothing asks.
+if (!IN_LOFT) darkQuery?.addEventListener?.('change', () => { if (themeMode.value === 'auto') setTheme(deviceTheme()) })
+const resetAll = () => {
+  resetToDefaults()
+  if (!IN_LOFT) setThemeMode('auto')
+}
+
+// Share (the header, where the theme switch was): the link to PigeonChess, its QR code, Copy, and the
+// device's share sheet where the browser has one. Nothing from the address goes with it (no ?demo, no game).
+const showShare = ref(false)
+const siteLink = ref('')
+const shareQr = ref('')
+const shareNote = ref('')
+const shareCopied = ref(false)
+const shareCopyButton = ref<HTMLButtonElement | null>(null)
+const canSystemShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+const openShare = async () => {
+  showMenu.value = false
+  siteLink.value = new URL(location.origin + location.pathname).toString()
+  shareQr.value = ''
+  shareNote.value = ''
+  shareCopied.value = false
+  showShare.value = true
+  void nextTick(() => shareCopyButton.value?.focus())
+  try {
+    const { default: qrcode } = await import('qrcode-generator')
+    const qr = qrcode(0, 'M')
+    qr.addData(siteLink.value)
+    qr.make()
+    shareQr.value = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true })
+  } catch { shareNote.value = "The QR code couldn't be made here: the link below works." }
+}
+const copyShareUrl = async () => {
+  try {
+    await navigator.clipboard.writeText(siteLink.value)
+    shareCopied.value = true
+    shareNote.value = ''
+    setTimeout(() => { shareCopied.value = false }, 1800)
+  } catch { shareNote.value = 'Copying is not allowed here: select the link and copy it.' }
+}
+const systemShare = async () => {
+  try { await navigator.share({ title: 'PigeonChess', url: siteLink.value }) } catch { /* closed, or not allowed: the sheet stays */ }
 }
 // In Loft: Loft's light or dark (it has the switch), and its sign-in at once.
 if (IN_LOFT) {
@@ -5239,7 +5316,7 @@ onUnmounted(() => {
   color: var(--sheen);
 }
 
-.theme-switch {
+.share-switch {
   display: grid;
   place-items: center;
   width: 36px;
@@ -5249,11 +5326,11 @@ onUnmounted(() => {
   color: var(--ink-2);
 }
 
-.theme-switch:hover {
+.share-switch:hover {
   color: var(--ink);
 }
 
-.theme-switch svg {
+.share-switch svg {
   width: 18px;
   height: 18px;
   fill: none;
@@ -6338,6 +6415,12 @@ a.btn {
   color: var(--ink-2);
 }
 
+.share-sheet { max-width: 22rem; }
+.share-qr { width: min(15rem, 70vw); aspect-ratio: 1; margin: 0.25rem auto 0.75rem; border-radius: var(--radius); overflow: hidden; background: #fff; }
+.share-qr :deep(svg) { display: block; width: 100%; height: 100%; }
+.share-link { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--ink-2); }
+.share-link input { width: 100%; font-size: 0.9rem; }
+.share-note { font-size: 0.85rem; color: var(--ink-2); margin: 0.5rem 0 0; }
 .sheet-actions {
   display: flex;
   justify-content: flex-end;
@@ -6558,7 +6641,7 @@ a.btn {
     border-bottom: 0;
   }
 }
-/* A phone: room for the name, the count, the theme switch and the menu. */
+/* A phone: room for the name, the count, the share button and the menu. */
 @media (max-width: 480px) {
   .topbar {
     gap: 0.5rem;
@@ -6581,7 +6664,7 @@ a.btn {
     display: none;
   }
 
-  .theme-switch {
+  .share-switch {
     width: 32px;
     margin-left: auto;
   }

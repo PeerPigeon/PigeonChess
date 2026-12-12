@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="PigeonChess" />
     <meta name="theme-color" content="#e9ecee" />
     <script>
-      // The theme before the first paint (App.vue's switch changes it).
+      // The theme before the first paint: Light or Dark if chosen in Settings, else the device's (Auto).
       (function () {
         var theme = null;
         try { theme = localStorage.getItem('pigeonchess:theme'); } catch (e) {}

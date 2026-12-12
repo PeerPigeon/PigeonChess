@@ -185,6 +185,17 @@
         <p class="description">Applied when you press Done.</p>
       </div>
       
+      <div v-if="themeMode" class="settings-section" data-testid="appearance">
+        <h3 id="appearance-title">Appearance</h3>
+        <div class="theme-modes" role="radiogroup" aria-labelledby="appearance-title">
+          <label v-for="m in THEME_MODES" :key="m.id" class="check">
+            <input type="radio" name="theme-mode" :value="m.id" :checked="themeMode === m.id" :data-testid="`theme-${m.id}`" @change="emit('selectThemeMode', m.id)" />
+            <span>{{ m.label }}</span>
+          </label>
+        </div>
+        <p class="description">Auto follows your device's light or dark setting, and changes with it.</p>
+      </div>
+
       <div class="settings-section">
         <h3>Board</h3>
         <div class="theme-grid">
@@ -399,7 +410,14 @@ interface Props {
   demoAllowed?: boolean
   demoSupported?: boolean
   relaysCut?: boolean
+  /** Auto, Light or Dark (not shown in Loft, which sets light or dark itself). */
+  themeMode?: 'auto' | 'light' | 'dark'
 }
+const THEME_MODES = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+] as const
 
 const props = defineProps<Props>()
 const copied = ref(false)
@@ -435,6 +453,7 @@ const emit = defineEmits<{
   toggleNotifications: [enabled: boolean]
   testNotification: []
   cutRelays: [on: boolean]
+  selectThemeMode: [mode: 'auto' | 'light' | 'dark']
 }>()
 
 const newUrl = ref('')
@@ -547,6 +566,7 @@ const toggleMuteUrl = (url: string) => {
 .earned { font-variant-numeric: tabular-nums; }
 .ai-model { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
 .ai-model input, .ai-model select { flex: 1; min-width: 0; }
+.theme-modes { display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; }
 .settings-section h3 {
   font-size: 1rem;
   font-weight: 700;
