@@ -6616,19 +6616,26 @@ a.btn {
     padding-top: 0;
   }
 
+  /* A phone: the board first, so it is on screen when the page opens (a smaller phone showed half of it
+     or less below Play), and Play under it. */
   .lobby {
     grid-template-areas:
-      'panel'
-      'board';
-  }
-
-  .lobby .board-area {
-    margin-top: 1.5rem;
+      'board'
+      'panel';
   }
 
   .lobby-panel {
     overflow: visible;
+    margin-top: 1.25rem;
   }
+
+  /* The PeerPigeon banner, one line on a phone. */
+  .built-on {
+    padding: 6px 12px;
+    font-size: 0.9rem;
+  }
+  .built-on-mark { width: 24px; height: 24px; }
+  .built-on-text small { display: none; }
 
   .lobby-title {
     font-size: 1.6rem;
