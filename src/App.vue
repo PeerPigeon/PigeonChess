@@ -607,8 +607,12 @@
       <div class="sheet share-sheet" role="dialog" aria-modal="true" aria-labelledby="share-title" data-testid="share-sheet">
         <h3 id="share-title">Share PigeonChess</h3>
         <p>Scan the code with a phone's camera, or send the link.</p>
-        <!-- Made here from the link (qrcode-generator): black on white in both themes, so every camera reads it. -->
-        <div class="share-qr" role="img" :aria-label="`QR code for ${siteLink}`" v-html="shareQr"></div>
+        <!-- Made here from the link (qrcode-generator): black on white in both themes, so every camera reads it,
+             with the pigeon in the middle (the highest error correction, H, reads with up to 30% covered). -->
+        <div class="share-qr" role="img" :aria-label="`QR code for ${siteLink}`">
+          <div class="share-qr-code" v-html="shareQr"></div>
+          <span v-if="shareQr" class="share-qr-logo" aria-hidden="true"><img src="/pigeonlogo.svg" alt="" /></span>
+        </div>
         <label class="share-link">
           <span>Link</span>
           <input :value="siteLink" readonly data-testid="share-url" @focus="($event.target as HTMLInputElement).select()" />
@@ -1528,7 +1532,7 @@ const openShare = async () => {
   void nextTick(() => shareCopyButton.value?.focus())
   try {
     const { default: qrcode } = await import('qrcode-generator')
-    const qr = qrcode(0, 'M')
+    const qr = qrcode(0, 'H')
     qr.addData(siteLink.value)
     qr.make()
     shareQr.value = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true })
@@ -6416,8 +6420,10 @@ a.btn {
 }
 
 .share-sheet { max-width: 22rem; }
-.share-qr { width: min(15rem, 70vw); aspect-ratio: 1; margin: 0.25rem auto 0.75rem; border-radius: var(--radius); overflow: hidden; background: #fff; }
-.share-qr :deep(svg) { display: block; width: 100%; height: 100%; }
+.share-qr { position: relative; width: min(15rem, 70vw); aspect-ratio: 1; margin: 0.25rem auto 0.75rem; border-radius: var(--radius); overflow: hidden; background: #fff; }
+.share-qr-code, .share-qr-code :deep(svg) { display: block; width: 100%; height: 100%; }
+.share-qr-logo { position: absolute; left: 50%; top: 50%; width: 24%; aspect-ratio: 1; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: 50%; background: #fff; }
+.share-qr-logo img { width: 84%; height: 84%; display: block; }
 .share-link { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--ink-2); }
 .share-link input { width: 100%; font-size: 0.9rem; }
 .share-note { font-size: 0.85rem; color: var(--ink-2); margin: 0.5rem 0 0; }
