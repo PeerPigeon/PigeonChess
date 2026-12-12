@@ -44,8 +44,9 @@ function holdAtMost(): number {
     // A cap halved by an older build starts afresh with this one (it may hold its share differently).
     const kept = localStorage.getItem(HOLD_KEY)?.split(' ')
     if (kept && kept[1] === __BUILD__ && Number(kept[0]) > 0) hold = Math.min(start, Number(kept[0]))
-    // The page had been loading its share a while and never got there: reloaded for its memory, most
-    // likely (a quick reload by hand is not counted). Half next time.
+    // The page had been loading its share a while and died without leaving: taken back by the browser for
+    // its memory. A page that is left (a reload by hand, the tab closed, another address) clears the mark as
+    // it goes (pagehide, below), so only a page that vanished mid-load counts. Half next time.
     const since = Number(sessionStorage.getItem(LOADING_KEY))
     if (since && Date.now() - since > 20_000) {
       hold = Math.floor(hold / 2)
@@ -55,6 +56,11 @@ function holdAtMost(): number {
   } catch { /* no storage: the start */ }
   return hold
 }
+// A page that is left says so on its way out: the mark goes, so a reload by hand (say, because loading was
+// slow) never halves what this device holds. A page the browser kills for memory runs nothing, and the mark
+// stays. Halving on every reload made a device that was reloaded a few times hold nothing at all, and the
+// model then waited on other devices (stuck at 9 of 14 parts, Dec 12), though a private window was fast.
+if (typeof addEventListener === 'function') addEventListener('pagehide', () => { try { sessionStorage.removeItem(LOADING_KEY) } catch { /* no storage */ } })
 // When loading began (kept while it goes on, so a page that dies loading is noticed on its next start).
 const loading = (on: boolean) => {
   try {
