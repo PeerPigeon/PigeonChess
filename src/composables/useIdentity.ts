@@ -150,6 +150,38 @@ export function useIdentity() {
   type OpenRoom = (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string } | null }) => Promise<any>
   const NAMESPACE = 'pigeon-chess'
 
+  /**
+   * The same rooms, but only once the storage servers are linked to them. A room opened before the page's
+   * link to the servers is up is written only into this browser: PigeonIdP then reads that copy back and
+   * calls the account kept (Dec 12: accounts made on Chess, "mike" among them, that no other app could
+   * find). Making an account, and keeping one on the servers, go through this; a room still without a
+   * server after LINK_MS refuses (noServers), rather than keeping the account here alone.
+   */
+  const LINK_MS = 30_000
+  const noServers = () => {
+    const error = new Error('No storage server could be reached, so the account was not kept. Try again in a moment.')
+    ;(error as any).code = 'no-servers'
+    return error
+  }
+  const linkedOpens = new WeakMap<OpenRoom, OpenRoom>()
+  const linked = (open: OpenRoom): OpenRoom => {
+    let wrapped = linkedOpens.get(open)
+    if (!wrapped) {
+      wrapped = async (room, options) => {
+        const storage = await open(room, options)
+        if (typeof storage?.serverCount !== 'function') return storage
+        const deadline = Date.now() + LINK_MS
+        while (storage.serverCount() < 1) {
+          if (Date.now() >= deadline) throw noServers()
+          await new Promise((resolve) => setTimeout(resolve, 500))
+        }
+        return storage
+      }
+      linkedOpens.set(open, wrapped)
+    }
+    return wrapped
+  }
+
   const stores = new WeakMap<OpenRoom, ReturnType<typeof createAccountStore>>()
   const storeFor = (open: OpenRoom) => {
     let store = stores.get(open)
@@ -186,6 +218,8 @@ export function useIdentity() {
 
   const createIdentity = async (alias: string, password: string, _dhtPut?: DhtPut, dhtGet?: DhtGet, open?: OpenRoom) => {
     if (!open) throw new Error('No place to keep the account')
+    // Only with the storage servers linked: otherwise the account would be kept in this browser alone.
+    open = linked(open)
     // Already someone's: refused before making keys. The mesh is asked as
     // well, for accounts made before signed records.
     if (await findRecord(alias, open, 1000)) throw nameTaken()
@@ -246,6 +280,7 @@ export function useIdentity() {
    */
   const keepAccount = async (alias: string, password: string, keys: any, record: any, open: OpenRoom | undefined, dhtPut?: DhtPut) => {
     if (!open) return
+    open = linked(open)
     const same = () => username.value.trim().toLowerCase() === alias.trim().toLowerCase()
     accountNote.value = ''
     for (let attempt = 0; attempt < 10; attempt++) {
