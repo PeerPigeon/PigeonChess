@@ -53,6 +53,8 @@ export function useIdentity() {
   const currentIdentity = ref<any>(null)
   const isAuthenticated = ref(false)
   const username = ref<string>('')
+  /** Said to the player when their account couldn't be kept on the storage servers (keepAccount). */
+  const accountNote = ref('')
   const publicKeys = ref<any>(null)
 
   // Session management constants
@@ -226,39 +228,67 @@ export function useIdentity() {
       }
     }
 
-    // Bring the account up to date: post-quantum keys, and a version 2 record
-    // wherever accounts are kept.
-    try {
-      if (!record) record = await findRecord(alias, open, 0)
-      if (record && record.pub === keys.pub) {
-        if (isPostQuantumRecord(record)) {
-          // Upgraded already (maybe from another device): use those keys.
-          if (keys.qpub !== record.qpub || !keys.qpriv || !keys.kpriv) keys = await openAccountRecord(record, password)
-        } else {
-          // Signed by the P-256 key and the new post-quantum key together,
-          // while P-256 still holds.
-          const upgraded = await upgradeAccountRecord(record, password)
-          keys = upgraded.keys
-          record = upgraded.record
-          await publishRecord(record, open, keys)
-          // The old copies were sealed with PBKDF2 under the same password;
-          // replace the one pages from before signed records read, so it is
-          // not left out there to guess the password from.
-          if (dhtPut) await dhtPut(`identity-keys:${alias}:${NAMESPACE}`, { migrated: true }).catch(() => {})
-        }
-      } else if (!record) {
-        // An account the storage servers do not have (from before they kept
-        // accounts, or kept elsewhere): given to them now, post-quantum.
-        if (!unsea.hasPostQuantumKeys(keys)) keys = unsea.upgradePair(keys)
-        await publishRecord(await createAccountRecord({ alias, namespace: NAMESPACE, keys, password }), open, keys)
-      }
-    } catch (error) {
-      console.warn('Could not bring the account up to date:', error)
-    }
-
     if (keys !== hadKeys) await unsea.saveKeys(alias, keys, password).catch(() => {})
     signIn(record?.alias || alias, keys)
+    // Then, without holding up the sign-in, the account is made sure of on the storage servers (keepAccount).
+    void keepAccount(alias, password, keys, record, open, dhtPut)
     return keys
+  }
+
+  /**
+   * Bring the account up to date where accounts are kept: post-quantum keys, a version 2 record, and the
+   * account itself if the storage servers don't have it (made before they kept accounts, or whose giving
+   * failed). It used to be tried once, right after the page opened, asking the servers for no time at all:
+   * with the links still forming, the servers "didn't have" the account, the giving failed too, and only a
+   * console line said so. The account then lived on that one device (Dec 12: "mike" signed in on Chess but
+   * not in the Console). Now: the servers are given time to answer, it is tried again for a few minutes,
+   * and if they never take it the player is told (accountNote).
+   */
+  const keepAccount = async (alias: string, password: string, keys: any, record: any, open: OpenRoom | undefined, dhtPut?: DhtPut) => {
+    if (!open) return
+    const same = () => username.value.trim().toLowerCase() === alias.trim().toLowerCase()
+    accountNote.value = ''
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (!same()) return // signed out, or someone else signed in
+      try {
+        if (!record) record = await findRecord(alias, open, 15000)
+        if (record && record.pub !== keys.pub) {
+          accountNote.value = `The name ${alias} on the storage servers belongs to another account, so this one stays on this device only.`
+          return
+        }
+        let next = keys
+        if (record && isPostQuantumRecord(record)) {
+          // Upgraded already (maybe from another device): use those keys.
+          if (keys.qpub !== record.qpub || !keys.qpriv || !keys.kpriv) next = await openAccountRecord(record, password)
+        } else if (record) {
+          // Signed by the P-256 key and the new post-quantum key together, while P-256 still holds.
+          const upgraded = await upgradeAccountRecord(record, password)
+          next = upgraded.keys
+          if (await publishRecord(upgraded.record, open, next) === 'taken') throw new Error('taken')
+          record = upgraded.record
+          // The old copies were sealed with PBKDF2 under the same password; replace the one pages from
+          // before signed records read, so it is not left out there to guess the password from.
+          if (dhtPut) await dhtPut(`identity-keys:${alias}:${NAMESPACE}`, { migrated: true }).catch(() => {})
+        } else {
+          // An account the storage servers do not have: given to them now, post-quantum.
+          if (!unsea.hasPostQuantumKeys(next)) next = unsea.upgradePair(next)
+          const made = await createAccountRecord({ alias, namespace: NAMESPACE, keys: next, password })
+          if (await publishRecord(made, open, next) === 'taken') { record = null; continue }
+          record = made
+        }
+        if (next !== keys && same()) {
+          await unsea.saveKeys(alias, next, password).catch(() => {})
+          signIn(record?.alias || alias, next)
+        }
+        accountNote.value = ''
+        return
+      } catch (error) {
+        console.warn('Could not bring the account up to date:', error)
+        record = null
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15_000))
+    }
+    if (same()) accountNote.value = `Your account is only on this device for now: no storage server took it, so you can't sign in as ${alias} elsewhere (the Console, another device). Log in again later to try once more.`
   }
 
   // Who the opponent is: a page that is logged in tells its opponent its
@@ -312,6 +342,7 @@ export function useIdentity() {
   const logout = async () => {
     if (IN_LOFT) return // Loft signs in and out.
     username.value = ''
+    accountNote.value = ''
     currentIdentity.value = null
     publicKeys.value = null
     isAuthenticated.value = false
@@ -341,6 +372,7 @@ export function useIdentity() {
     initializeIdP,
     createIdentity,
     loadIdentity,
+    accountNote,
     logout,
     lookupPlayer,
     signPlayerClaim,

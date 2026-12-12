@@ -44,6 +44,7 @@
         </svg>
       </button>
     </header>
+    <p v-if="accountNote && !IN_LOFT" class="account-note" role="alert">{{ accountNote }}</p>
 
     <div v-if="relayPaused" class="outage" role="status">
       <span><b>Relays cut (demo).</b> Players already here keep playing and chatting, peer to peer. Nobody new can find {{ settings.networkName }} until they're back.</span>
@@ -747,6 +748,7 @@ const {
   initializeIdP,
   createIdentity,
   loadIdentity,
+  accountNote,
   logout: logoutIdentity,
   accountKey,
   signPlayerClaim,
@@ -6365,6 +6367,17 @@ a.btn {
   border-bottom: 1px solid var(--line-strong);
   font-size: 0.9rem;
 }
+.account-note {
+  margin: 0;
+  padding: 0.6rem 1rem;
+  background: var(--warn-bg, #fff3cd);
+  color: var(--warn-ink, #5c4400);
+  border-bottom: 1px solid var(--line-strong);
+  font-size: 0.9rem;
+  text-align: center;
+}
+:root[data-theme="dark"] .account-note { background: #3a2f12; color: #f3dfa6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .account-note { background: #3a2f12; color: #f3dfa6; } }
 :root[data-theme="dark"] .outage { background: #3a2f12; color: #f3dfa6; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .outage { background: #3a2f12; color: #f3dfa6; } }
 
