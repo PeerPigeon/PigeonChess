@@ -24,7 +24,7 @@
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
     "chess.js": "^1.4.0",
-    "freertc": "github:PeerPigeon/freertc#484bb56",
+    "freertc": "github:PeerPigeon/freertc#c666cc3",
     "peerpigeon": "https://codeload.github.com/PeerPigeon/PeerPigeon/tar.gz/cc968132b6958176a230b119841e4a49059116b0",
     "pigeonidp": "https://codeload.github.com/PeerPigeon/PigeonIdP/tar.gz/9e3bc4d0554684d233c5accc9f6344f973b3dfe9",
     "qrcode-generator": "2.0.4",
