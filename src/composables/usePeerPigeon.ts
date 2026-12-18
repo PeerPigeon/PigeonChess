@@ -538,7 +538,14 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
     return node.openStorage(room, options)
   }
 
+  /** Content (at most 160 KB) onto the storage servers, kept by its hash, as PigeonFS keeps a file's chunks; how many took it. */
+  const putBlob = async (bytes: Uint8Array): Promise<number> => {
+    if (starting) await starting.catch(() => {})
+    return (await node?.storageServers?.putBlob(bytes)) ?? 0
+  }
+
   return {
+    putBlob,
     relayPaused,
     pauseRelay,
     /** Whether this PeerPigeon can cut the relays and keep its links (pauseRelay). */

@@ -8,6 +8,13 @@ import { PigeonChess } from './pigeonChess'
 export const isPigeonVariant = typeof window !== 'undefined'
   && /^\/pigeon\/?$/.test(window.location.pathname)
 
+/**
+ * /jev: the same PigeonChess (standard rules, the same rooms), with a panel for putting a file at a web
+ * address on PigeonFS (components/JevPanel.vue). Nothing links to it.
+ */
+export const isJevPage = typeof window !== 'undefined'
+  && /^\/jev\/?$/.test(window.location.pathname)
+
 /** A game for the rules this page plays. */
 export function createChess(fen?: string): any {
   if (isPigeonVariant) return new PigeonChess(fen)

@@ -52,6 +52,7 @@
     </div>
 
     <main class="main">
+      <JevPanel v-if="isJevPage" :mesh="jevMesh" />
       <!-- Replay -->
       <section v-if="isReplayMode && replayGame" class="table">
         <div class="board-area">
@@ -699,7 +700,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { Chess } from 'chess.js'
-import { createChess, isPigeonVariant } from './utils/variant'
+import { createChess, isJevPage, isPigeonVariant } from './utils/variant'
+import JevPanel from './components/JevPanel.vue'
 import { boardRef } from './utils/boardRef'
 import { pigeonSearch } from './utils/pigeonAi'
 import { usePeerPigeon, migrateSignalingUrls } from './composables/usePeerPigeon'
@@ -822,6 +824,7 @@ const {
   dhtPut,
   dhtGet,
   openAccountRoom,
+  putBlob,
   storageLinkState,
   storageSigner,
   readyStorage,
@@ -839,6 +842,9 @@ const {
   minPeers: 1,
   enableCrypto: true
 })
+
+/** /jev: what putting a file on PigeonFS needs from the mesh (the servers' blobs, and PigeonFS's room). */
+const jevMesh = { putBlob, openRoom: (name: string) => openAccountRoom(name) }
 
 // The seat (composables/useSeat.ts): who we are in this game, by a key. Every
 // message about the game goes sealed (signed, numbered); the other side acts
