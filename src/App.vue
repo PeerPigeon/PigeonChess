@@ -344,10 +344,14 @@
           <p v-if="error" class="alert">{{ error }}</p>
 
           <!-- Last in the panel, its bottom on the board's bottom (margin-top: auto). -->
+          <!-- The moving colours are the link's own background; its inside is a box of its own with a plain
+               fill (built-on-in), so the colours can only ever show as the 2px edge around it. -->
           <a class="built-on" href="https://www.peerpigeon.io" target="_blank" rel="noopener">
-            <span class="built-on-mark" aria-hidden="true" v-html="PIGEON_LOGO"></span>
-            <span class="built-on-text">Built on PeerPigeon<small>Peer to peer: your moves go straight to your opponent</small></span>
-            <span class="built-on-arrow" aria-hidden="true">↗</span>
+            <span class="built-on-in">
+              <span class="built-on-mark" aria-hidden="true" v-html="PIGEON_LOGO"></span>
+              <span class="built-on-text">Built on PeerPigeon<small>Peer to peer: your moves go straight to your opponent</small></span>
+              <span class="built-on-arrow" aria-hidden="true">↗</span>
+            </span>
           </a>
         </div>
       </section>
@@ -6351,29 +6355,33 @@ a.btn {
 }
 
 .built-on {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: block;
   margin-top: auto;
-  padding: 10px 14px;
+  padding: 2px;
   border-radius: 12px;
   color: var(--ink);
   text-decoration: none;
   font-weight: 700;
   font-size: 0.95rem;
-  border: 2px solid transparent;
-  background:
-    linear-gradient(var(--surface), var(--surface)) padding-box,
-    linear-gradient(110deg, #3b82f6, #22c55e, #eab308, #ec4899, #3b82f6) border-box;
-  background-size: 100% 100%, 300% 100%;
+  background: linear-gradient(110deg, #3b82f6, #22c55e, #eab308, #ec4899, #3b82f6) 0 0 / 300% 100%;
   animation: built-on-flow 6s linear infinite;
+}
+/* The inside: a plain fill in a box of its own (not a second background layer clipped to the padding box,
+   which Safari was seen to drop, Dec 18, showing the colours across the whole card). */
+.built-on-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: var(--surface);
 }
 .built-on:hover { filter: brightness(1.04); }
 .built-on-mark { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #fff; padding: 2px; }
 .built-on-mark :deep(svg) { width: 100%; height: 100%; display: block; }
 .built-on-text small { display: block; font-weight: 500; font-size: 0.8rem; color: var(--ink-2); }
 .built-on-arrow { margin-left: auto; color: var(--ink-2); }
-@keyframes built-on-flow { to { background-position: 0 0, 300% 0; } }
+@keyframes built-on-flow { to { background-position: 300% 0; } }
 @media (prefers-reduced-motion: reduce) { .built-on { animation: none; } }
 
 .outage {
@@ -6651,10 +6659,8 @@ a.btn {
   }
 
   /* The PeerPigeon banner, one line on a phone. */
-  .built-on {
-    padding: 6px 12px;
-    font-size: 0.9rem;
-  }
+  .built-on { font-size: 0.9rem; }
+  .built-on-in { padding: 6px 12px; }
   .built-on-mark { width: 24px; height: 24px; }
   .built-on-text small { display: none; }
 
