@@ -55,6 +55,24 @@ async function push(request: Request, env: Env): Promise<Response> {
   return json({ ok: response.ok, status: response.status, gone: response.status === 404 || response.status === 410 }, response.ok ? 200 : 502)
 }
 
+/**
+ * POST /api/jev (the /jev page): TypeSafe's API allows no web page's origin, so the page's question for Jev
+ * (one chess move) is passed on from here, with the key the page sent, and the answer passed back. Nothing
+ * is kept or logged: no key, no question, no answer. Only this site's own pages ask, only JSON of modest
+ * size, and only TypeSafe's one endpoint is reached.
+ */
+const JEV_URL = 'https://api.typesafe.ai/v1/systemone'
+async function jev(request: Request): Promise<Response> {
+  const auth = request.headers.get('Authorization') ?? ''
+  if (!/^Bearer \S{8,512}$/.test(auth)) return json({ ok: false, error: 'no key' }, 401)
+  const text = await request.text()
+  if (text.length > 64 * 1024) return json({ ok: false, error: 'too large' }, 413)
+  try { JSON.parse(text) } catch { return json({ ok: false, error: 'bad JSON' }, 400) }
+  let answer: Response
+  try { answer = await fetch(JEV_URL, { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: text }) } catch { return json({ ok: false, error: 'TypeSafe could not be reached' }, 502) }
+  return new Response(await answer.text(), { status: answer.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+}
+
 // The card a link to a shared game shows in chats and social apps (index.html has the standard one).
 declare const HTMLRewriter: any
 const SHARED_CARD: Record<string, string> = {
@@ -85,6 +103,12 @@ export default {
       const origin = request.headers.get('Origin')
       if (origin && origin !== url.origin) return json({ ok: false, error: 'not from this app' }, 403)
       return push(request, env)
+    }
+    if (url.pathname === '/api/jev') {
+      if (request.method !== 'POST') return json({ ok: false, error: 'method not allowed' }, 405)
+      // Only the app's own pages ask (a browser always says where a POST comes from).
+      if (request.headers.get('Origin') !== url.origin) return json({ ok: false, error: 'not from this app' }, 403)
+      return jev(request)
     }
     if (url.pathname === '/api/push-key') return json({ key: env.VAPID_PUBLIC_KEY ?? null })
     // A link to a shared game (?game=…): the same page, with the social card for a shared game.

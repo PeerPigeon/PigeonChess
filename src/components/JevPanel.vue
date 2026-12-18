@@ -1,6 +1,28 @@
 <template>
-  <!-- /jev only, in the Jev tab under Play → Computer: put a file at a web address (a Hugging Face file, dataset or
-       folder) on PigeonFS, from this page. -->
+  <!-- /jev only, the Jev tab under Play → Computer: play against Jev (TypeSafe's model, with your own key, kept in
+       this browser), and put a file at a web address (a Hugging Face file, dataset or folder) on PigeonFS. -->
+  <div class="jev-tab">
+  <section class="jev" aria-labelledby="jev-play-title">
+    <h2 id="jev-play-title">Play against Jev</h2>
+    <p class="jev-about">Jev is TypeSafe's decision model. It is asked for every move, with every legal move as a choice. When it gives none, the chess engine plays that move and it is marked.</p>
+    <form v-if="!hasKey || editing" class="jev-form" @submit.prevent="saveKey">
+      <label class="jev-label" for="jev-key">Your TypeSafe API key</label>
+      <div class="jev-row">
+        <input id="jev-key" v-model="keyText" class="jev-input" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" />
+        <button class="jev-btn" type="submit" :disabled="!keyText.trim()">Save key</button>
+        <button v-if="hasKey" class="jev-btn" type="button" @click="editing = false; keyText = ''">Cancel</button>
+      </div>
+      <p class="jev-small jev-kept">Kept in this browser only, and sent only with each question for Jev.</p>
+    </form>
+    <div v-else class="jev-row jev-has-key">
+      <span class="jev-small">A key is saved in this browser.</span>
+      <button class="jev-link" type="button" @click="editing = true">Change it</button>
+      <button class="jev-link" type="button" @click="forgetKey">Forget it</button>
+    </div>
+    <p v-if="keyNote" class="jev-note bad" role="alert">{{ keyNote }}</p>
+    <button class="jev-btn jev-go jev-wide" type="button" :disabled="!hasKey" @click="emit('start')">Start against Jev</button>
+  </section>
+
   <section class="jev" aria-labelledby="jev-title">
     <h2 id="jev-title">Put a file on PigeonFS</h2>
     <form class="jev-form" @submit.prevent="start">
@@ -45,13 +67,33 @@
       </li>
     </ul>
   </section>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { browserPlaces, putAddressOnPigeonFS, type PutFile, type UploadMesh, type UploadProgress } from '@/utils/pigeonfsUpload'
+import { jevKey, setJevKey } from '@/utils/jev'
 
 const props = defineProps<{ mesh: UploadMesh }>()
+const emit = defineEmits<{ start: [] }>()
+
+// The key: never shown, only whether there is one.
+const hasKey = ref(Boolean(jevKey()))
+const editing = ref(false)
+const keyText = ref('')
+const keyNote = ref('')
+function saveKey() {
+  keyNote.value = setJevKey(keyText.value) ? '' : 'This browser keeps nothing (private browsing?), so the key can’t be saved.'
+  hasKey.value = Boolean(jevKey())
+  keyText.value = ''
+  editing.value = false
+}
+function forgetKey() {
+  setJevKey('')
+  hasKey.value = false
+  keyNote.value = ''
+}
 
 const DONE_KEY = 'pigeonchess:jev:done'
 const ADDRESS_KEY = 'pigeonchess:jev:address'
@@ -118,7 +160,14 @@ onUnmounted(stop)
 
 <style scoped>
 /* In the Play panel's column, under the Computer's tabs. */
+.jev-tab { display: grid; gap: 18px; min-width: 0; }
 .jev { min-width: 0; color: var(--ink); }
+.jev-about { margin: 0 0 10px; color: var(--ink-2); font-size: 0.9rem; line-height: 1.45; }
+.jev-kept { margin: 6px 0 0; }
+.jev-has-key { align-items: baseline; }
+.jev-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.85rem; text-decoration: underline; cursor: pointer; }
+.jev-link:focus-visible { outline: 2px solid var(--sheen); outline-offset: 2px; }
+.jev-wide { width: 100%; margin-top: 12px; }
 .jev h2 { margin: 0 0 8px; font-size: 1rem; }
 .jev-label { display: block; margin-bottom: 6px; font-size: 0.9rem; color: var(--ink-2); }
 .jev-row { display: flex; gap: 8px; flex-wrap: wrap; }

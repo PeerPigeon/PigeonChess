@@ -60,7 +60,7 @@ export interface GameHistoryEntry {
   date: number
   isAI?: boolean        // Optional - indicates if opponent was AI
   aiDifficulty?: number // Optional - AI difficulty level (0=Easy, 1=Medium, 2=Hard, 3=Very Hard)
-  aiEngine?: 'standard' | 'pigeonai' | 'local' // Optional - which computer: Stockfish (standard), PigeonAI, or Local AI
+  aiEngine?: 'standard' | 'pigeonai' | 'local' | 'jev' // Optional - which computer: Stockfish (standard), PigeonAI, Local AI, or Jev (/jev)
   myUsername?: string   // Optional - logged in username
   opponentUsername?: string // Optional - opponent's username (from DHT lookup)
   opening?: string      // Optional - detected opening name

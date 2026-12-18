@@ -287,7 +287,7 @@
             <button v-if="pigeonAIOffered" type="button" role="radio" class="mode-option" :class="{ picked: !jevTab && aiEngine === 'pigeonai' }" :aria-checked="!jevTab && aiEngine === 'pigeonai'" @click="jevTab = false; setAIEngine('pigeonai')">PigeonAI</button>
             <button v-if="isJevPage" type="button" role="radio" class="mode-option" :class="{ picked: jevTab }" :aria-checked="jevTab" @click="jevTab = true">Jev</button>
           </div>
-          <JevPanel v-if="jevTab" :mesh="jevMesh" />
+          <JevPanel v-if="jevTab" :mesh="jevMesh" @start="startAIGame" />
           <template v-else-if="pigeonAIOffered && aiEngine === 'local'">
           <LocalAIPanel :prefs="localAIPrefs" :device-only="settings.pigeonAIDeviceOnly === true" @update="setLocalAIPrefs" @load="loadLocalAI" @start="startAIGame" />
           </template>
@@ -387,8 +387,9 @@
             </svg>
             <small v-if="aiThinking">{{ pigeonAsking ? `asking ${lmName}` : 'thinking' }}</small>
           </span>
-          <span v-if="isAIGame && isLanguageModel(gameEngine)" class="pigeon-note" :class="{ backup: pigeonNote.includes('backup') }">
+          <span v-if="isAIGame && isAskedEngine(gameEngine)" class="pigeon-note" :class="{ backup: pigeonNote.includes('backup') }">
             <template v-if="pigeonNote">{{ pigeonNote }}</template>
+            <template v-else-if="gameEngine === 'jev'">Jev is asked for every move.</template>
             <PigeonAIStatus v-else :text="pigeonAI.status.value" :progress="pigeonAI.progress.value" :ready="pigeonAI.ready.value" :paused="pigeonAI.paused.value" />
             <template v-if="pigeonTally.pigeon + pigeonTally.backup">&nbsp;· {{ lmName }} {{ pigeonTally.pigeon }}, backup {{ pigeonTally.backup }}<template v-if="pigeonTally.backup"> (marked * in the moves)</template></template>
           </span>
@@ -704,6 +705,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { Chess } from 'chess.js'
 import { createChess, isJevPage, isPigeonVariant } from './utils/variant'
 import JevPanel from './components/JevPanel.vue'
+import { jevMove } from './utils/jev'
 import { boardRef } from './utils/boardRef'
 import { pigeonSearch } from './utils/pigeonAi'
 import { usePeerPigeon, migrateSignalingUrls } from './composables/usePeerPigeon'
@@ -1220,7 +1222,7 @@ const restoreAIGame = () => {
   resetTimers()
   isAIGame.value = true
   aiDifficulty.value = g.difficulty
-  gameEngine.value = (g.engine === 'pigeonai' || g.engine === 'local') && pigeonAIOffered ? g.engine : 'standard'
+  gameEngine.value = g.engine === 'jev' && isJevPage ? 'jev' : (g.engine === 'pigeonai' || g.engine === 'local') && pigeonAIOffered ? g.engine : 'standard'
   setAIOpponent(true, g.difficulty, gameEngine.value)
   opponentName.value = null
   // Replaying the saved moves: not new moves (who made each comes from the save, below).
@@ -1306,9 +1308,11 @@ const currentOpeningName = computed(() => {
 
 // The Computer: Stockfish at a chosen level (Standard), or PigeonAI, the model the peers here run
 // together (offered when this build has it, on the standard board). Remembered.
-type AIEngine = 'standard' | 'pigeonai' | 'local'
+type AIEngine = 'standard' | 'pigeonai' | 'local' | 'jev'
 /** PigeonAI or Local AI: a language model, asked for each move (Stockfish backs it up). */
 const isLanguageModel = (e: AIEngine | undefined) => e === 'pigeonai' || e === 'local'
+/** A model asked for each move, with Stockfish as its backup when it gives none: those, and Jev (/jev). */
+const isAskedEngine = (e: AIEngine | undefined) => isLanguageModel(e) || e === 'jev'
 const pigeonAI = usePigeonAI()
 /** How this device's player takes part in PigeonAI on its network and room ('lend' / 'pay'); unset: not chosen. */
 const pigeonAIShareKey = () => { const n = pigeonAINetwork(settings.value.networkName || 'global', settings.value.pigeonAIRoom || 'global'); return `${n.network}/${n.room}` }
@@ -1434,7 +1438,7 @@ const onLobbyChatSent = (text: string) => {
 }
 const lobbyChatNote = ref('')
 /** The language model of the game in progress, in words. */
-const lmName = computed(() => (gameEngine.value === 'local' ? 'Local AI' : 'PigeonAI'))
+const lmName = computed(() => (gameEngine.value === 'jev' ? 'Jev' : gameEngine.value === 'local' ? 'Local AI' : 'PigeonAI'))
 // PigeonAI starts again when Settings close with its network, model or way of holding it changed.
 let pigeonAIKey = ''
 const pigeonAIKeyNow = () => JSON.stringify([settings.value.networkName || 'global', pigeonAIPrefs()])
@@ -1457,7 +1461,7 @@ const setAIEngine = (engine: AIEngine) => {
 }
 /** Who the Computer is, in words: "PigeonAI", or "Computer, medium". */
 const computerName = (engine: AIEngine | undefined, level: number | undefined) =>
-  engine === 'pigeonai' ? 'PigeonAI' : engine === 'local' ? 'Local AI' : `Computer, ${(aiLevels[level || 0]?.name || 'Easy').toLowerCase()}`
+  engine === 'jev' ? 'Jev' : engine === 'pigeonai' ? 'PigeonAI' : engine === 'local' ? 'Local AI' : `Computer, ${(aiLevels[level || 0]?.name || 'Easy').toLowerCase()}`
 /** The engine of the game against the computer in progress. */
 const gameEngine = ref<AIEngine>('standard')
 /** In a PigeonAI game: whether PigeonAI is being asked now, how the last computer move was made, and the tally. */
@@ -1616,7 +1620,7 @@ const startAIGame = () => {
   
   // Set AI flag
   isAIGame.value = true
-  gameEngine.value = pigeonAIOffered ? aiEngine.value : 'standard'
+  gameEngine.value = jevTab.value ? 'jev' : pigeonAIOffered ? aiEngine.value : 'standard'
   setAIOpponent(true, aiDifficulty.value, gameEngine.value)
   console.log('=== startAIGame: setAIOpponent called with difficulty:', aiDifficulty.value, 'engine:', gameEngine.value)
   
@@ -2049,10 +2053,12 @@ const makeAIMove = () => {
   
   // PigeonAI: the move is asked of the mesh (usePigeonAI.ts). No usable answer (not ready in time, none,
   // or no legal move named): this move is played without it, as when Stockfish fails.
-  if (isLanguageModel(gameEngine.value) && engineSkipFen !== currentFen) {
+  // Jev (/jev): asked the same way, through this site's /api/jev (utils/jev.ts).
+  if (isAskedEngine(gameEngine.value) && engineSkipFen !== currentFen) {
     const started = Date.now()
     pigeonAsking.value = true
-    void pigeonAIMove(currentFen, [...(currentGame.value?.moves ?? [])]).then((answer) => {
+    const ask = gameEngine.value === 'jev' ? jevMove : pigeonAIMove
+    void ask(currentFen, [...(currentGame.value?.moves ?? [])]).then((answer) => {
       pigeonAsking.value = false
       if (!isAIGame.value || !isGameActive.value || chess.value.fen() !== currentFen) {
         aiThinking.value = false
@@ -2268,7 +2274,7 @@ const makeAIMove = () => {
   }
   
   // Fallback to old AI if Stockfish not available
-  console.log(isLanguageModel(gameEngine.value) ? `⚠️ Backup engine: ${lmName.value} gave no move` : '⚠️ FALLBACK AI - Stockfish not available. stockfish:', !!stockfish, 'stockfishReady:', stockfishReady)
+  console.log(isAskedEngine(gameEngine.value) ? `⚠️ Backup engine: ${lmName.value} gave no move` : '⚠️ FALLBACK AI - Stockfish not available. stockfish:', !!stockfish, 'stockfishReady:', stockfishReady)
   
   // Select move based on difficulty
   if (isPigeonVariant) {
@@ -2551,7 +2557,7 @@ watch(() => currentGame.value?.moves?.length ?? 0, (n, before) => {
   if (pigeonReplaying) return
   if (n === 0) { pigeonNote.value = ''; pigeonBy.value = {}; return }
   if (n < before) { pigeonNote.value = ''; pigeonBy.value = Object.fromEntries(Object.entries(pigeonBy.value).filter(([k]) => Number(k) < n)); return }
-  if (!isAIGame.value || !isLanguageModel(gameEngine.value)) return
+  if (!isAIGame.value || !isAskedEngine(gameEngine.value)) return
   if (n !== before + 1) return
   // A move by the computer: the side that moved is not mine.
   const moved = n % 2 === 1 ? 'white' : 'black'
