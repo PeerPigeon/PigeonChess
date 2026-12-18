@@ -52,7 +52,6 @@
     </div>
 
     <main class="main">
-      <JevPanel v-if="isJevPage" :mesh="jevMesh" />
       <!-- Replay -->
       <section v-if="isReplayMode && replayGame" class="table">
         <div class="board-area">
@@ -281,12 +280,15 @@
           </template>
 
           <template v-else>
-          <div v-if="pigeonAIOffered" class="mode-toggle engine-pick" role="radiogroup" aria-label="Computer">
-            <button type="button" role="radio" class="mode-option" :class="{ picked: aiEngine === 'standard' }" :aria-checked="aiEngine === 'standard'" @click="setAIEngine('standard')">Chess engine</button>
-            <button type="button" role="radio" class="mode-option" :class="{ picked: aiEngine === 'local' }" :aria-checked="aiEngine === 'local'" @click="setAIEngine('local')">Local AI</button>
-            <button type="button" role="radio" class="mode-option" :class="{ picked: aiEngine === 'pigeonai' }" :aria-checked="aiEngine === 'pigeonai'" @click="setAIEngine('pigeonai')">PigeonAI</button>
+          <!-- /jev adds a Jev tab to the Computer's (utils/variant.ts). -->
+          <div v-if="pigeonAIOffered || isJevPage" class="mode-toggle engine-pick" :style="{ gridTemplateColumns: `repeat(${(pigeonAIOffered ? 3 : 1) + (isJevPage ? 1 : 0)}, 1fr)` }" role="radiogroup" aria-label="Computer">
+            <button type="button" role="radio" class="mode-option" :class="{ picked: !jevTab && aiEngine === 'standard' }" :aria-checked="!jevTab && aiEngine === 'standard'" @click="jevTab = false; setAIEngine('standard')">Chess engine</button>
+            <button v-if="pigeonAIOffered" type="button" role="radio" class="mode-option" :class="{ picked: !jevTab && aiEngine === 'local' }" :aria-checked="!jevTab && aiEngine === 'local'" @click="jevTab = false; setAIEngine('local')">Local AI</button>
+            <button v-if="pigeonAIOffered" type="button" role="radio" class="mode-option" :class="{ picked: !jevTab && aiEngine === 'pigeonai' }" :aria-checked="!jevTab && aiEngine === 'pigeonai'" @click="jevTab = false; setAIEngine('pigeonai')">PigeonAI</button>
+            <button v-if="isJevPage" type="button" role="radio" class="mode-option" :class="{ picked: jevTab }" :aria-checked="jevTab" @click="jevTab = true">Jev</button>
           </div>
-          <template v-if="pigeonAIOffered && aiEngine === 'local'">
+          <JevPanel v-if="jevTab" :mesh="jevMesh" />
+          <template v-else-if="pigeonAIOffered && aiEngine === 'local'">
           <LocalAIPanel :prefs="localAIPrefs" :device-only="settings.pigeonAIDeviceOnly === true" @update="setLocalAIPrefs" @load="loadLocalAI" @start="startAIGame" />
           </template>
           <template v-else-if="pigeonAIOffered && aiEngine === 'pigeonai'">
@@ -845,6 +847,8 @@ const {
 
 /** /jev: what putting a file on PigeonFS needs from the mesh (the servers' blobs, and PigeonFS's room). */
 const jevMesh = { putBlob, openRoom: (name: string) => openAccountRoom(name) }
+/** /jev: its tab under Play → Computer, shown first there. */
+const jevTab = ref(isJevPage)
 
 // The seat (composables/useSeat.ts): who we are in this game, by a key. Every
 // message about the game goes sealed (signed, numbered); the other side acts
@@ -1480,6 +1484,8 @@ const aiLevels = [
 type PlayMode = 'someone' | 'computer'
 const PLAY_MODE_KEY = 'pigeonchess:play-mode'
 const playMode = ref<PlayMode>((() => {
+  // /jev opens on the Computer, where its tab is (the choice kept for the other pages is left as it was).
+  if (isJevPage) return 'computer'
   try { return localStorage.getItem(PLAY_MODE_KEY) === 'computer' ? 'computer' : 'someone' } catch { return 'someone' }
 })())
 const setPlayMode = (mode: PlayMode) => {

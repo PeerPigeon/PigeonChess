@@ -1,5 +1,6 @@
 <template>
-  <!-- /jev only: put a file at a web address (a Hugging Face file, dataset or folder) on PigeonFS, from this page. -->
+  <!-- /jev only, in the Jev tab under Play → Computer: put a file at a web address (a Hugging Face file, dataset or
+       folder) on PigeonFS, from this page. -->
   <section class="jev" aria-labelledby="jev-title">
     <h2 id="jev-title">Put a file on PigeonFS</h2>
     <form class="jev-form" @submit.prevent="start">
@@ -116,20 +117,13 @@ onUnmounted(stop)
 </script>
 
 <style scoped>
-.jev {
-  max-width: 46rem;
-  margin: 0 0 20px;
-  padding: 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-}
-.jev h2 { margin: 0 0 12px; font-size: 1.05rem; }
+/* In the Play panel's column, under the Computer's tabs. */
+.jev { min-width: 0; color: var(--ink); }
+.jev h2 { margin: 0 0 8px; font-size: 1rem; }
 .jev-label { display: block; margin-bottom: 6px; font-size: 0.9rem; color: var(--ink-2); }
 .jev-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .jev-input {
-  flex: 1 1 16rem;
+  flex: 1 1 12rem;
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line-strong);
