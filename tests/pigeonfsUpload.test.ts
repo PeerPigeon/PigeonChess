@@ -232,3 +232,33 @@ test('a dataset put again: files PigeonFS already lists (same name and size) are
     assert.ok(said.includes('Already on PigeonFS'))
   } finally { await web.close() }
 })
+
+test('put again before a storage server links: it waits for one, and files done in this browser are not sent again', async () => {
+  const a = random(CHUNK_BYTES * 2, 31), b = random(500, 32)
+  const web = await fileServer({ '/a': a, '/b': b })
+  const viaHere: typeof fetch = async (input, init) => {
+    const url = String(input)
+    if (url.startsWith('https://huggingface.co/api/')) {
+      return new Response(JSON.stringify([
+        { type: 'file', path: 'data/data_0000.parquet', size: a.length },
+        { type: 'file', path: 'data/data_0001.parquet', size: b.length },
+      ]), { status: 200 })
+    }
+    return fetch(web.url(url.endsWith('data_0000.parquet') ? '/a' : '/b'), init)
+  }
+  const m = fakeMesh()
+  try {
+    const first = await putAddressOnPigeonFS(m.mesh, 'https://huggingface.co/datasets/x/y', { fetch: viaHere, retryMs: 1 })
+    const askedBefore = web.asked.length, putsBefore = m.puts()
+    // A page that has no server yet (linked after a few checks), and whose room lists nothing.
+    let checks = 0
+    const blind = { ...m.mesh, serversLinked: () => ++checks > 3, openRoom: async () => ({ get: async () => null, put: async () => null }) }
+    const said: string[] = []
+    const again = await putAddressOnPigeonFS(blind as typeof m.mesh, 'https://huggingface.co/datasets/x/y', { fetch: viaHere, retryMs: 1, onProgress: (p) => said.push(p.doing) }, undefined, first)
+    assert.ok(checks > 3, 'it waited for a server')
+    assert.ok(said.includes('Waiting for a storage server'))
+    assert.equal(web.asked.length, askedBefore, 'nothing read from the address again')
+    assert.equal(m.puts(), putsBefore, 'nothing sent again')
+    assert.deepEqual(again.map((f) => f.id), first.map((f) => f.id))
+  } finally { await web.close() }
+})

@@ -52,6 +52,8 @@ export interface UploadProgress {
 export interface UploadMesh {
   /** Keeps content (at most 160 KB) on the storage servers; how many took it. */
   putBlob(bytes: Uint8Array): Promise<number>
+  /** Whether a storage server is linked now (the list of what PigeonFS has is only known then). */
+  serversLinked?(): boolean
   openRoom(name: string): Promise<{
     get(space: 'frozen' | 'public', key: string): Promise<unknown | null>
     put(space: 'frozen' | 'public', key: string, value: unknown, options?: { silent?: boolean; requireServers?: boolean }): Promise<unknown>
@@ -281,9 +283,20 @@ export async function filesOnPigeonFS(mesh: UploadMesh): Promise<Map<string, { i
  * same name and size is not read or sent again (Dec 18: putting the whole dataset again started over with
  * the file already there).
  */
-export async function putAddressOnPigeonFS(mesh: UploadMesh, address: string, o: UploadOptions = {}, onFile?: (f: PutFile) => void): Promise<PutFile[]> {
+export async function putAddressOnPigeonFS(mesh: UploadMesh, address: string, o: UploadOptions = {}, onFile?: (f: PutFile) => void, doneHere: PutFile[] = []): Promise<PutFile[]> {
   const files = await filesAt(address, o)
+  // What PigeonFS lists is only known with a storage server linked: wait for one (Dec 19: with none yet,
+  // nothing looked done and the whole dataset showed as starting over). Until Stop, as a put waits.
+  if (mesh.serversLinked) {
+    for (let tries = 0; !mesh.serversLinked(); tries++) {
+      if (o.signal?.aborted) throw o.signal.reason ?? new Error('Stopped')
+      if (tries === 2) o.onProgress?.({ file: 1, files: files.length, name: files[0]?.name ?? '', bytes: 0, size: files[0]?.size ?? 0, doing: 'Waiting for a storage server' })
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+  }
   const there = await filesOnPigeonFS(mesh)
+  // And what this browser put there itself (by name and size), should the list not have it yet.
+  for (const f of doneHere) if (!there.has(f.name) && f.size > 0) there.set(f.name, { id: f.id, size: f.size })
   // The whole job's size, from the sizes the address's list gave (a single file's is learned as it starts).
   const sizes = files.map((f) => f.size ?? 0)
   const allSize = sizes.every((n) => n > 0) ? sizes.reduce((a, b) => a + b, 0) : undefined

@@ -51,7 +51,7 @@ export async function startUpload(mesh: UploadMesh): Promise<void> {
     const files = await putAddressOnPigeonFS(mesh, uploadAddress.value, { onProgress, signal, places: browserPlaces() }, (f) => {
       uploadDone.value = [f, ...uploadDone.value.filter((d) => d.id !== f.id)]
       try { localStorage.setItem(DONE_KEY, JSON.stringify(uploadDone.value.slice(0, 200))) } catch { /* shown, not remembered */ }
-    })
+    }, uploadDone.value)
     uploadNote.value = files.length === 1 ? `${files[0].name} is on PigeonFS.` : `${files.length} files are on PigeonFS.`
     uploadProgress.value = null
   } catch (e) {

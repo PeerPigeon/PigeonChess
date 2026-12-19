@@ -853,7 +853,7 @@ const {
 })
 
 /** /jev: what putting a file on PigeonFS needs from the mesh (the servers' blobs, and PigeonFS's room). */
-const jevMesh = { putBlob, openRoom: (name: string) => openAccountRoom(name) }
+const jevMesh = { putBlob, serversLinked: storageServerLinked, openRoom: (name: string) => openAccountRoom(name) }
 /** /jev: its tab under Play → Computer, shown first there. */
 const jevTab = ref(isJevPage)
 
