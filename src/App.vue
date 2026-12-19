@@ -1443,7 +1443,7 @@ const onLobbyChatSent = (text: string) => {
 }
 const lobbyChatNote = ref('')
 /** The language model of the game in progress, in words. */
-const lmName = computed(() => (gameEngine.value === 'jev' ? (jevMode() === 'steps' ? 'Jev (each move on its own)' : 'Jev') : gameEngine.value === 'local' ? 'Local AI' : 'PigeonAI'))
+const lmName = computed(() => (gameEngine.value === 'jev' ? (jevMode() === 'steps' ? 'Jev (each move on its own)' : jevMode() === 'guarded' ? 'Jev (rules first)' : 'Jev') : gameEngine.value === 'local' ? 'Local AI' : 'PigeonAI'))
 // PigeonAI starts again when Settings close with its network, model or way of holding it changed.
 let pigeonAIKey = ''
 const pigeonAIKeyNow = () => JSON.stringify([settings.value.networkName || 'global', pigeonAIPrefs()])

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { describeMove, jevMove, jevRequest, jevStepRequest, pickFromSteps } from '../src/utils/jev.ts'
+import { describeMove, guardedCandidates, jevGuardedRequest, jevMove, jevRequest, jevStepRequest, pickFromSteps } from '../src/utils/jev.ts'
+import { Chess } from 'chess.js'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -95,5 +96,52 @@ test('the page plays the move Jev rates best: good × (1 − gives material away
   const reply: Record<string, { type: string; noul: number }> = {}
   all.forEach((san, i) => { reply[`m${i}_l`] = { type: 'noul', noul: san === 'Nxd4' ? 0.95 : 0.2 }; reply[`m${i}_g`] = { type: 'noul', noul: san === 'e6' ? 0.9 : san === 'Nxd4' ? 0.99 : 0.4 } })
   const answer = await jevMove(fen, [], { key: 'k', mode: 'steps', fetch: async () => new Response(JSON.stringify({ answers: reply }), { status: 200 }) })
+  assert.equal(answer.move, 'e6')
+})
+
+const after = (moves: string) => { const c = new Chess(); for (const m of moves.split(' ')) c.move(m); return c.fen() }
+const asked = (fen: string) => jevGuardedRequest(fen, []).candidates.map((f) => f.san)
+
+test('rules first: the blunders from Dan\'s games are never offered to Jev', () => {
+  // 7.Bxc6+: Qd7 blocks with the queen (Bxd7+ wins it); Bd7 gives nothing away.
+  const check = asked(after('d4 Nf6 Nc3 Nc6 e3 d5 Bb5 Bf5 Bd2 Ne4 Nge2 b6 Bxc6+'))
+  assert.ok(!check.includes('Qd7'))
+  assert.ok(check.includes('Bd7'))
+  // 3...Bxc2 (the queen takes back) and 3...Nxd4 (the queen takes back).
+  assert.ok(!asked(after('d4 d5 Bf4 Bf5 Nc3')).includes('Bxc2'))
+  assert.ok(!asked(after('d4 Nf6 Bf4 Nc6 Nc3')).includes('Nxd4'))
+})
+
+test('rules first: a mate in one is played without asking; moves that allow one are left out', async () => {
+  // White mates with Ra8#.
+  const mate = jevGuardedRequest('6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1', [])
+  assert.equal(mate.body, null)
+  assert.equal(mate.candidates[0].san, 'Ra8#')
+  assert.equal((await jevMove('6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1', [], { key: 'k', mode: 'guarded', fetch: async () => { throw new Error('not asked') } })).move, 'Ra8#')
+  // Black to move; the white rook threatens Ra8#. Moves that leave it (like a pawn push on the other side) are left out.
+  const defend = asked('6k1/5ppp/8/8/8/8/8/R3K3 b - - 0 1')
+  assert.ok(!defend.includes('a6') && !defend.includes('a5'))
+  assert.ok(defend.some((m) => /^(h6|g6|f6|h5|g5|f5|Kf8)$/.test(m)))
+})
+
+test('rules first: with nothing safe, only the moves that lose least are offered', () => {
+  const facts = [
+    { san: 'a', mates: false, took: 0, gives: 9, givesOn: 'd1', allowsMate: false, net: -9 },
+    { san: 'b', mates: false, took: 0, gives: 3, givesOn: 'c3', allowsMate: false, net: -3 },
+    { san: 'c', mates: false, took: 0, gives: 0, givesOn: null, allowsMate: true, net: 0 },
+  ]
+  assert.deepEqual(guardedCandidates(facts).map((f) => f.san), ['b'])
+})
+
+test('rules first: Jev rates each candidate on four qualities; the best average is played', async () => {
+  const fen = after('d4 Nf6 Bf4 Nc6 Nc3')
+  const g = jevGuardedRequest(fen, [])
+  const qs = g.body!.questions as Record<string, { type: string; instructions: string }>
+  assert.equal(Object.keys(qs).length, g.candidates.length * 4)
+  assert.ok(Object.values(qs).every((q) => q.type === 'noul'))
+  const pick = g.candidates.findIndex((f) => f.san === 'e6')
+  const reply: Record<string, { noul: number }> = {}
+  g.candidates.forEach((_, i) => { for (const id of ['d', 'c', 'k', 'g']) reply[`m${i}_${id}`] = { noul: i === pick ? 0.8 : 0.3 } })
+  const answer = await jevMove(fen, [], { key: 'k', mode: 'guarded', fetch: async () => new Response(JSON.stringify({ answers: reply }), { status: 200 }) })
   assert.equal(answer.move, 'e6')
 })

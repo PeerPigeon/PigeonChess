@@ -24,6 +24,7 @@
       <span id="jev-mode-title" class="jev-label">How Jev is asked</span>
       <label class="jev-mode"><input v-model="mode" type="radio" value="choice" @change="saveMode" /> <span><strong>One question</strong> “Which move is best?”, with every legal move as a choice. Jev's pick is played.</span></label>
       <label class="jev-mode"><input v-model="mode" type="radio" value="steps" @change="saveMode" /> <span><strong>Each move on its own</strong> (TypeSafe's advice): two yes/no questions about every move (does it give material away; is it good). The page plays the move Jev rates best.</span></label>
+      <label class="jev-mode"><input v-model="mode" type="radio" value="guarded" @change="saveMode" /> <span><strong>Rules first, then Jev</strong>: the page plays a mate in one and leaves out moves that give material away or allow a mate in one (counting only, one reply ahead, no engine). Jev rates the rest on development, center, king safety and overall, and the best is played.</span></label>
     </div>
     <button class="jev-btn jev-go jev-wide" type="button" :disabled="!hasKey" @click="emit('start')">Start against Jev</button>
   </section>
