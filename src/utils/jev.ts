@@ -3,9 +3,8 @@
  *
  * One Choice question per move: the state is the position (its FEN, each side's pieces by square, whose
  * move it is, the moves so far), and the options are every legal move, named in SAN and described in
- * words. The usual piece values are in the state and the instructions (Dec 19, Dan: Jev gave a rook for a
- * knight with nothing to show for it). Nothing worked out here or by an engine is given to it (Dan,
- * Dec 19): only the position, and, once positions can be looked up, what the Lichess data holds. Jev answers with one option and a probability for each; the option it picks is played. It is
+ * words. The usual piece values are in the state and the instructions (Dan, Dec 19); nothing else is
+ * worked out for it. Jev answers with one option and a probability for each; the option it picks is played. It is
  * given the options in a new random order each time, since it leans toward the first one it is given.
  *
  * TypeSafe's API refuses requests from web pages (it allows no page's origin), so the page asks this
@@ -45,9 +44,6 @@ export function describeMove(m: Legal): string {
   return text
 }
 
-/** The usual piece values (the king is never traded). */
-export const PIECE_VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
-
 const shuffled = <T,>(list: T[], random: () => number): T[] => {
   const out = [...list]
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]] }
@@ -76,7 +72,7 @@ export function jevRequest(fen: string, history: string[] = [], random: () => nu
       questions: {
         move: {
           type: 'choice',
-          instructions: `Which move is the best move for ${side} in this chess position? Pieces are worth pawn 1, knight 3, bishop 3, rook 5, queen 9. Giving up more than you win is a sacrifice: worth it only when it wins more later, such as a checkmate or a bigger piece.`,
+          instructions: `Which move is the best move for ${side} in this chess position? Pieces are worth pawn 1, knight 3, bishop 3, rook 5, queen 9.`,
           criteria,
         },
       },
