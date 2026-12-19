@@ -494,22 +494,42 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
   }
   const SHORT_ABC = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   const shortId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => SHORT_ABC[b % SHORT_ABC.length]).join('')
-  /** A short id for one of this player's kept games (null: the storage servers can't be reached). */
-  const saveShortLink = async (signer: string, gameId: string): Promise<string | null> =>
+  /**
+   * A short id for one of this player's kept games; null when no storage server took it. The record carries
+   * the game packed too (`m`), so the link opens the game even where the player's kept copy never reached
+   * the servers. Only an id a server took is given out (requireServers): an id kept in this page alone was a
+   * link that opened nothing anywhere else (Dec 18, made while the page had lost its storage server).
+   */
+  const saveShortLink = async (signer: string, gameId: string, packed?: string): Promise<string | null> =>
     withLinks(async (room) => {
       for (let i = 0; i < 3; i++) {
         const id = shortId()
-        try { await room.put('frozen', `l/${id}`, { by: signer, game: gameId }); return id } catch { /* taken: another id */ }
+        try {
+          await room.put('frozen', `l/${id}`, { by: signer, game: gameId, ...(packed ? { m: packed } : {}) }, { requireServers: true })
+          return id
+        } catch (e) {
+          if ((e as { code?: string })?.code === 'no-servers') return null
+          /* taken: another id */
+        }
       }
       return null
     })
-  /** What a short id names: the player's key and the game's id. */
-  const readShortLink = async (id: string): Promise<{ by: string; game: string } | null> =>
+  /** What a short id names: the player's key, the game's id, and the game packed (links made since Dec 18). */
+  const readShortLink = async (id: string): Promise<{ by: string; game: string; packed: string | null } | null> =>
     withLinks(async (room) => {
       const rec = await room.get('frozen', `l/${id}`)
       const v = rec?.value
-      return v && typeof v.by === 'string' && typeof v.game === 'string' ? { by: v.by, game: v.game } : null
+      return v && typeof v.by === 'string' && typeof v.game === 'string' ? { by: v.by, game: v.game, packed: typeof v.m === 'string' ? v.m : null } : null
     })
+  /** Whether a storage server is linked now (a short link can't be read without one). */
+  const storageServerLinked = (): boolean => {
+    // The storage link has a node of its own (storageServers.node), as storageLinkState reads it; 'storage'
+    // is PeerPigeon's role for a storage server (STORAGE_SERVER_ROLE).
+    try {
+      const sn = (node as any)?.storageServers?.node
+      return !!sn && sn.getConnectedPeers().some((id: string) => sn.getPeerRole(id) === 'storage')
+    } catch { return false }
+  }
 
   /**
    * Where the link to the storage servers got to, in words, for when an account can't be kept: on a relay
@@ -556,6 +576,7 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
     loadSharedGame,
     saveShortLink,
     readShortLink,
+    storageServerLinked,
     openAccountRoom,
     storageLinkState,
     mesh,

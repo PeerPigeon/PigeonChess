@@ -715,7 +715,7 @@ import { pigeonSearch } from './utils/pigeonAi'
 import { usePeerPigeon, migrateSignalingUrls } from './composables/usePeerPigeon'
 /** What's new (public/notes/index.html), opened from the build in the footer. */
 const FEATURE_NOTES = '/notes/'
-import { forgetSharedGameInUrl, movesPlay, offerLink, sharedGameInUrl, shareUrl, shortLinkInUrl, shortShareUrl, unpackGame } from '@/utils/shareGame'
+import { forgetSharedGameInUrl, movesPlay, offerLink, packGame, sharedGameInUrl, shareUrl, shortLinkInUrl, shortShareUrl, unpackGame } from '@/utils/shareGame'
 import { usePigeonAI, startPigeonAIPeer, restartPigeonAIPeer, startLocalAI, stopLocalAI, pigeonAINetwork, pigeonAILobbyReply, type LocalAIPrefs, pigeonAIMove, pigeonAIChat, warmPigeonAIChat, SPEAK_UP, tookCue, type ChatGame } from './composables/usePigeonAI'
 import { useSeek } from './composables/useSeek'
 import { loadSeat, makeSeatKeys, open, saveSeat, seal, type Seat, type SeatKeys } from './composables/useSeat'
@@ -840,6 +840,7 @@ const {
   loadSharedGame,
   saveShortLink,
   readShortLink,
+  storageServerLinked,
   signStorageAs,
   saveGame,
   loadGames
@@ -4505,7 +4506,8 @@ const linkToOwnGame = async (game: GameHistoryEntry) => {
   if (signer) {
     const known = shortLinks()[game.gameId]
     if (known) return shortShareUrl(known)
-    const id = await Promise.race([saveShortLink(signer, game.gameId).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 4000))])
+    const packed = await packGame(game).catch(() => undefined)
+    const id = await Promise.race([saveShortLink(signer, game.gameId, packed).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 6000))])
     if (id) {
       try { localStorage.setItem(SHORT_KEY, JSON.stringify({ ...shortLinks(), [game.gameId]: id })) } catch { /* made again next time */ }
       return shortShareUrl(id)
@@ -4513,8 +4515,11 @@ const linkToOwnGame = async (game: GameHistoryEntry) => {
   }
   return shareUrl(game, signer)
 }
-/** This browser's short link for each of its games. */
-const SHORT_KEY = 'pigeonchess:short-links'
+/**
+ * This browser's short link for each of its games. "-2" since Dec 18: a short id kept here before then may
+ * never have reached a storage server (it was given out without one), so none of those is given out again.
+ */
+const SHORT_KEY = 'pigeonchess:short-links-2'
 const shortLinks = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(SHORT_KEY) || '{}') } catch { return {} } }
 
 const shareReplayGame = async () => {
@@ -5252,9 +5257,19 @@ onMounted(async () => {
   const shared = sharedGameInUrl() ?? (short ? { gameId: '', signer: '', packed: null, short } : null)
   if (shared && 'short' in shared) {
     void (async () => {
-      const named = await readShortLink(shared.short as string)
-      if (named) void openSharedGame({ gameId: named.game, signer: named.by, packed: null })
-      else { console.warn('The short link names no game:', shared.short); forgetSharedGameInUrl() }
+      // Read once a storage server is linked (up to 30 s): asked before then it answers nothing, and the
+      // link was taken for one naming no game (Dec 18). Asked again a few times, in case the first was early.
+      let named: Awaited<ReturnType<typeof readShortLink>> = null
+      const until = Date.now() + 30_000
+      while (Date.now() < until) {
+        if (storageServerLinked()) {
+          named = await readShortLink(shared.short as string).catch(() => null)
+          if (named) break
+        }
+        await new Promise((r) => setTimeout(r, 1500))
+      }
+      if (named) void openSharedGame({ gameId: named.game, signer: named.by, packed: named.packed })
+      else { console.warn('The short link names no game, or no storage server answered in 30 s:', shared.short); forgetSharedGameInUrl() }
     })()
   } else if (shared) void openSharedGame(shared)
   // A game this browser was in the middle of (a reload, or a tap on a notification). Against the
