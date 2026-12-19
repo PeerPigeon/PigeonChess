@@ -714,7 +714,7 @@ import { createChess, isJevPage, isPigeonVariant } from './utils/variant'
 import JevPanel from './components/JevPanel.vue'
 import { jevMode, jevMove } from './utils/jev'
 import { boardRef } from './utils/boardRef'
-import { earlyLeaveAction, firstMoveTimeoutAction } from './utils/earlyPhase'
+import { earlyLeaveAction } from './utils/earlyPhase'
 import { pigeonSearch } from './utils/pigeonAi'
 import { usePeerPigeon, migrateSignalingUrls } from './composables/usePeerPigeon'
 /** What's new (public/notes/index.html), opened from the build in the footer. */
@@ -3289,11 +3289,6 @@ type TimeControlLike = { minutes: number; increment: number } | null
 
 const OPPONENT_GONE_MS = 8000
 const estimatedSeconds = (tc: TimeControlLike) => (tc ? tc.minutes * 60 + 40 * tc.increment : 0)
-const firstMoveSeconds = (tc: TimeControlLike) => {
-  if (!tc || tc.minutes === 0) return 60
-  const est = estimatedSeconds(tc)
-  return est < 180 ? 15 : est < 600 ? 20 : 60
-}
 const reconnectSeconds = (tc: TimeControlLike) =>
   Math.min(180, Math.max(30, Math.round(estimatedSeconds(tc) * 0.1)))
 
@@ -3325,9 +3320,6 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') woke() })
   addEventListener('pageshow', () => woke())
 }
-/** The turn whose move-timeout warning has played (its turnStartedAt). */
-let warnedTurnStartedAt = 0
-const MOVE_WARNING_SECONDS = 10
 let watchdogInterval: ReturnType<typeof setInterval> | null = null
 const opponentGone = ref(false)
 const opponentGoneOnTheirTurn = ref(0) // seconds of their reconnect window used
@@ -3427,35 +3419,17 @@ const connectionLabel = computed(() =>
 const watchdogTick = () => {
   const game = currentGame.value
   if (!game || game.status !== 'active' || isAIGame.value || !myPlayer.value) return stopWatchdog()
-  const tc = currentGameTimeControl.value
   const now = Date.now()
   const plies = game.moves.length
-  const sideToMove = chess.value.turn() === 'w' ? 'white' : 'black'
-  const myMove = sideToMove === myPlayer.value.color
-  const onTurnFor = (now - turnStartedAt) / 1000
   // Ticks come every second; a long gap means this page was paused.
   if (now - lastTickAt > 3000) woke()
   lastTickAt = now
   const judge = mayJudge(now)
 
-  // On your first move, the shaker 10 s before the game is aborted. Nothing
-  // else warns mid-game; the low-time shaker covers the clock.
-  if (myMove && warnedTurnStartedAt !== turnStartedAt) {
-    const limit = plies < 2 ? firstMoveSeconds(tc) : null
-    if (limit !== null && onTurnFor >= limit - MOVE_WARNING_SECONDS) {
-      warnedTurnStartedAt = turnStartedAt
-      playLowTimeWarning()
-    }
-  }
-
-  // First move of each side. With no moves yet, missing it aborts the game (no
-  // result). Once one side has moved, the game can't be aborted any more, so a
-  // missed reply offers the other side a draw instead (Dan, Dec 19).
-  if (judge && plies < 2 && onTurnFor > firstMoveSeconds(tc)) {
-    if (firstMoveTimeoutAction(plies) === 'abort') abortGame()
-    else offerAbortDraw()
-    return
-  }
+  // No automatic abort for a missed first move (Dan, Dec 19): a game is never
+  // called off on a timer. With no clock it simply waits for the first move;
+  // either side can abort it by hand (the Abort button, or leaving) while no
+  // move has been made. With a clock, not moving loses on time as usual.
 
   // Their clock ran out on their move, and they aren't there to say so.
   // Only once they have confirmed the position: a page that missed their
