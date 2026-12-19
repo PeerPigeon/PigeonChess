@@ -16,6 +16,7 @@
 import { createChess } from './variant'
 
 const KEY = 'pigeonchess:jev:key'
+const MODE_KEY = 'pigeonchess:jev:mode'
 export const JEV_MODEL = 'jev-latest'
 const ASK_MS = 25_000
 
@@ -29,6 +30,19 @@ export function setJevKey(key: string): boolean {
     else localStorage.removeItem(KEY)
     return true
   } catch { return false }
+}
+
+/**
+ * How Jev is asked (Dan, Dec 19): `choice`, one question per move ("which move is best?", Jev's pick is
+ * played); or `steps`, TypeSafe's own advice (one small, well-scoped judgment per question, combined in
+ * code): two yes/no questions about every legal move, and the page plays the move Jev rates best.
+ */
+export type JevMode = 'choice' | 'steps'
+export function jevMode(): JevMode {
+  try { return localStorage.getItem(MODE_KEY) === 'steps' ? 'steps' : 'choice' } catch { return 'choice' }
+}
+export function setJevMode(mode: JevMode): void {
+  try { localStorage.setItem(MODE_KEY, mode) } catch { /* not remembered */ }
 }
 
 type Legal = { san: string; from: string; to: string; piece: string; captured?: string; promotion?: string; flags?: string }
@@ -84,8 +98,8 @@ const shuffled = <T,>(list: T[], random: () => number): T[] => {
   return out
 }
 
-/** The request for one move (TypeSafe's POST /v1/systemone), and the legal moves it offers. */
-export function jevRequest(fen: string, history: string[] = [], random: () => number = Math.random): { body: Record<string, unknown>; legal: string[] } {
+/** The position as Jev is given it, the same in both modes. */
+function positionState(fen: string, history: string[]) {
   const board = createChess(fen)
   const legal = board.moves({ verbose: true }) as Legal[]
   const side = board.turn() === 'w' ? 'white' : 'black'
@@ -93,16 +107,23 @@ export function jevRequest(fen: string, history: string[] = [], random: () => nu
   for (const row of board.board() as ({ square: string; type: string; color: 'w' | 'b' } | null)[][]) {
     for (const p of row) if (p) pieces[p.color === 'w' ? 'white' : 'black'].push(pieceWithGuards(board, p.square, p.type, p.color))
   }
+  const state = {
+    game: 'chess', fen, side_to_move: side, white_pieces: pieces.white, black_pieces: pieces.black, moves_so_far: history,
+    piece_values: { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 },
+  }
+  return { board, legal, side, state }
+}
+
+/** The request for one move (TypeSafe's POST /v1/systemone), and the legal moves it offers. */
+export function jevRequest(fen: string, history: string[] = [], random: () => number = Math.random): { body: Record<string, unknown>; legal: string[] } {
+  const { board, legal, side, state } = positionState(fen, history)
   const criteria: Record<string, string> = {}
   for (const m of shuffled(legal, random)) criteria[m.san] = describeWithGuards(board, m)
   return {
     legal: legal.map((m) => m.san),
     body: {
       model: JEV_MODEL,
-      state: {
-        game: 'chess', fen, side_to_move: side, white_pieces: pieces.white, black_pieces: pieces.black, moves_so_far: history,
-        piece_values: { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 },
-      },
+      state,
       questions: {
         move: {
           type: 'choice',
@@ -112,6 +133,46 @@ export function jevRequest(fen: string, history: string[] = [], random: () => nu
       },
     },
   }
+}
+
+/**
+ * `steps`: for every legal move, two yes/no (Noul) questions, all in one request (TypeSafe evaluates them
+ * in parallel): does it give away material that can't be won back, and is it a good move. Ids are m<i>_l
+ * and m<i>_g, i the move's place in `legal`.
+ */
+export function jevStepRequest(fen: string, history: string[] = []): { body: Record<string, unknown>; legal: string[] } {
+  const { board, legal, side, state } = positionState(fen, history)
+  const other = side === 'white' ? 'black' : 'white'
+  const questions: Record<string, unknown> = {}
+  legal.forEach((m, i) => {
+    const move = `${m.san} (${describeWithGuards(board, m)})`
+    questions[`m${i}_l`] = {
+      type: 'noul',
+      instructions: `If ${side} plays ${move}, can ${other} then win material (pieces worth pawn 1, knight 3, bishop 3, rook 5, queen 9) that ${side} cannot win back?`,
+      criteria: { true: `${other} wins material that ${side} cannot win back`, false: `${side} gives nothing away, or gets at least as much back` },
+    }
+    questions[`m${i}_g`] = {
+      type: 'noul',
+      instructions: `Is ${move} a good move for ${side} in this chess position?`,
+      criteria: { true: 'a good move', false: 'not a good move' },
+    }
+  })
+  return { legal: legal.map((m) => m.san), body: { model: JEV_MODEL, state, questions } }
+}
+
+/**
+ * The page's rule for `steps`: each move's rating is Jev's "good" times its "gives nothing away"
+ * (1 − the chance it gives material away); the highest is played. Ties: the first in `legal`.
+ */
+export function pickFromSteps(legal: string[], answers: Record<string, { noul?: unknown } | undefined>): { move: string; rating: number } | null {
+  let best: { move: string; rating: number } | null = null
+  legal.forEach((san, i) => {
+    const loses = answers[`m${i}_l`]?.noul, good = answers[`m${i}_g`]?.noul
+    if (typeof loses !== 'number' || typeof good !== 'number') return
+    const rating = good * (1 - loses)
+    if (!best || rating > best.rating) best = { move: san, rating }
+  })
+  return best
 }
 
 export interface JevAnswer {
@@ -124,10 +185,11 @@ export interface JevAnswer {
 }
 
 /** Jev's move in this position; null (with why, in words that follow "Jev ") when it gives none. */
-export async function jevMove(fen: string, history: string[] = [], o: { key?: string; fetch?: typeof fetch; url?: string; random?: () => number } = {}): Promise<JevAnswer> {
+export async function jevMove(fen: string, history: string[] = [], o: { key?: string; fetch?: typeof fetch; url?: string; random?: () => number; mode?: JevMode } = {}): Promise<JevAnswer> {
   const key = o.key ?? jevKey()
   if (!key) return { move: null, why: 'has no key in this browser' }
-  const { body, legal } = jevRequest(fen, history, o.random)
+  const mode = o.mode ?? jevMode()
+  const { body, legal } = mode === 'steps' ? jevStepRequest(fen, history) : jevRequest(fen, history, o.random)
   if (!legal.length) return { move: null, why: 'had no move to make' }
   let res: Response
   try {
@@ -140,12 +202,16 @@ export async function jevMove(fen: string, history: string[] = [], o: { key?: st
   } catch (e) {
     return { move: null, why: (e as Error)?.name === 'TimeoutError' ? 'did not answer in time' : 'could not be reached' }
   }
-  let data: { answers?: { move?: { choice?: unknown; confidence?: unknown; probabilities?: unknown } }; detail?: unknown; error?: unknown } | null = null
+  let data: { answers?: Record<string, { choice?: unknown; confidence?: unknown; probabilities?: unknown; noul?: unknown } | undefined>; detail?: unknown; error?: unknown } | null = null
   try { data = await res.json() } catch { data = null }
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) return { move: null, why: 'refused the key' }
     if (res.status === 429) return { move: null, why: 'is answering too many requests right now' }
     return { move: null, why: `answered with an error (${res.status})` }
+  }
+  if (mode === 'steps') {
+    const picked = pickFromSteps(legal, data?.answers ?? {})
+    return picked ? { move: picked.move, why: '', confidence: picked.rating } : { move: null, why: 'rated no move' }
   }
   const a = data?.answers?.move
   const choice = typeof a?.choice === 'string' ? a.choice : ''

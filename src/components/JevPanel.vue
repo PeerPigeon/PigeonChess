@@ -4,7 +4,7 @@
   <div class="jev-tab">
   <section class="jev" aria-labelledby="jev-play-title">
     <h2 id="jev-play-title">Play against Jev</h2>
-    <p class="jev-about">Jev is TypeSafe's decision model. It is asked for every move, with every legal move as a choice. When it gives none, the chess engine plays that move and it is marked.</p>
+    <p class="jev-about">Jev is TypeSafe's decision model. It is asked for every move. When it gives no move, the chess engine plays that move and it is marked.</p>
     <form v-if="!hasKey || editing" class="jev-form" @submit.prevent="saveKey">
       <label class="jev-label" for="jev-key">Your TypeSafe API key</label>
       <div class="jev-row">
@@ -20,6 +20,11 @@
       <button class="jev-link" type="button" @click="forgetKey">Forget it</button>
     </div>
     <p v-if="keyNote" class="jev-note bad" role="alert">{{ keyNote }}</p>
+    <div class="jev-modes" role="radiogroup" aria-labelledby="jev-mode-title">
+      <span id="jev-mode-title" class="jev-label">How Jev is asked</span>
+      <label class="jev-mode"><input v-model="mode" type="radio" value="choice" @change="saveMode" /> <span><strong>One question</strong> “Which move is best?”, with every legal move as a choice. Jev's pick is played.</span></label>
+      <label class="jev-mode"><input v-model="mode" type="radio" value="steps" @change="saveMode" /> <span><strong>Each move on its own</strong> (TypeSafe's advice): two yes/no questions about every move (does it give material away; is it good). The page plays the move Jev rates best.</span></label>
+    </div>
     <button class="jev-btn jev-go jev-wide" type="button" :disabled="!hasKey" @click="emit('start')">Start against Jev</button>
   </section>
 
@@ -79,7 +84,7 @@
 import { computed, ref } from 'vue'
 import type { UploadMesh } from '@/utils/pigeonfsUpload'
 import { stopUpload, startUpload, uploadAddress, uploadBad, uploadBusy, uploadDone, uploadDoneBytes, uploadNote, uploadProgress, uploadRate, uploadTotalBytes } from '@/utils/uploadJob'
-import { jevKey, setJevKey } from '@/utils/jev'
+import { jevKey, jevMode, setJevKey, setJevMode, type JevMode } from '@/utils/jev'
 
 const props = defineProps<{ mesh: UploadMesh }>()
 const emit = defineEmits<{ start: [] }>()
@@ -95,6 +100,9 @@ function saveKey() {
   keyText.value = ''
   editing.value = false
 }
+const mode = ref<JevMode>(jevMode())
+function saveMode() { setJevMode(mode.value) }
+
 function forgetKey() {
   setJevKey('')
   hasKey.value = false
@@ -171,6 +179,9 @@ function stop() { stopUpload() }
 .jev-btn:focus-visible { outline: 2px solid var(--sheen); outline-offset: 2px; }
 .jev-go { background: var(--go); border-color: var(--go); color: var(--on-go); }
 .jev-go:hover:not(:disabled) { background: var(--go-deep); border-color: var(--go-deep); }
+.jev-modes { display: grid; gap: 8px; margin: 12px 0; }
+.jev-mode { display: flex; gap: 8px; align-items: flex-start; font-size: 0.9em; line-height: 1.4; cursor: pointer; }
+.jev-mode input { margin-top: 3px; flex: none; }
 .jev-stop { color: var(--stop); border-color: var(--stop); }
 .jev-input:focus-visible { outline: 2px solid var(--sheen); outline-offset: 1px; }
 .jev-progress { margin-top: 14px; }

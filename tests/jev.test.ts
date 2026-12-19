@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { describeMove, jevMove, jevRequest } from '../src/utils/jev.ts'
+import { describeMove, jevMove, jevRequest, jevStepRequest, pickFromSteps } from '../src/utils/jev.ts'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -70,4 +70,30 @@ test('Jev is told the piece values and who attacks and defends what, and nothing
   assert.equal(q.criteria['e6'], 'pawn from e7 to e6')
   assert.ok(!('material' in (body.state as object)))
   assert.doesNotMatch(JSON.stringify(body), /material|worth \d.*can be taken/)
+})
+
+test('each move on its own: two yes/no questions per legal move, in one request', () => {
+  const fen = 'r1bqkb1r/pppppppp/2n2n2/8/3P1B2/2N5/PPP1PPPP/R2QKBNR b KQkq - 3 3'
+  const { body, legal } = jevStepRequest(fen, [])
+  const qs = body.questions as Record<string, { type: string; instructions: string }>
+  assert.equal(Object.keys(qs).length, legal.length * 2)
+  const i = legal.indexOf('Nxd4')
+  assert.equal(qs[`m${i}_l`].type, 'noul')
+  assert.match(qs[`m${i}_l`].instructions, /^If black plays Nxd4 \(knight from c6 takes pawn on d4; on d4 it is then attacked by queen d1 and defended by nothing\), can white then win material/)
+  assert.match(qs[`m${i}_g`].instructions, /^Is Nxd4 .* a good move for black/)
+  assert.deepEqual(body.state, jevRequest(fen, []).body.state)
+})
+
+test('the page plays the move Jev rates best: good × (1 − gives material away)', async () => {
+  const legal = ['a6', 'Nxd4', 'e6']
+  const answers = { m0_l: { noul: 0.1 }, m0_g: { noul: 0.5 }, m1_l: { noul: 0.9 }, m1_g: { noul: 0.95 }, m2_l: { noul: 0.05 }, m2_g: { noul: 0.7 } }
+  assert.equal(pickFromSteps(legal, answers)?.move, 'e6')
+  assert.equal(pickFromSteps(legal, {}), null)
+  // Through jevMove, with TypeSafe stood in for.
+  const fen = 'r1bqkb1r/pppppppp/2n2n2/8/3P1B2/2N5/PPP1PPPP/R2QKBNR b KQkq - 3 3'
+  const { legal: all } = jevStepRequest(fen, [])
+  const reply: Record<string, { type: string; noul: number }> = {}
+  all.forEach((san, i) => { reply[`m${i}_l`] = { type: 'noul', noul: san === 'Nxd4' ? 0.95 : 0.2 }; reply[`m${i}_g`] = { type: 'noul', noul: san === 'e6' ? 0.9 : san === 'Nxd4' ? 0.99 : 0.4 } })
+  const answer = await jevMove(fen, [], { key: 'k', mode: 'steps', fetch: async () => new Response(JSON.stringify({ answers: reply }), { status: 200 }) })
+  assert.equal(answer.move, 'e6')
 })

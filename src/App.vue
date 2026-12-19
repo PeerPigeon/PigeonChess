@@ -709,7 +709,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { Chess } from 'chess.js'
 import { createChess, isJevPage, isPigeonVariant } from './utils/variant'
 import JevPanel from './components/JevPanel.vue'
-import { jevMove } from './utils/jev'
+import { jevMode, jevMove } from './utils/jev'
 import { boardRef } from './utils/boardRef'
 import { pigeonSearch } from './utils/pigeonAi'
 import { usePeerPigeon, migrateSignalingUrls } from './composables/usePeerPigeon'
@@ -1443,7 +1443,7 @@ const onLobbyChatSent = (text: string) => {
 }
 const lobbyChatNote = ref('')
 /** The language model of the game in progress, in words. */
-const lmName = computed(() => (gameEngine.value === 'jev' ? 'Jev' : gameEngine.value === 'local' ? 'Local AI' : 'PigeonAI'))
+const lmName = computed(() => (gameEngine.value === 'jev' ? (jevMode() === 'steps' ? 'Jev (each move on its own)' : 'Jev') : gameEngine.value === 'local' ? 'Local AI' : 'PigeonAI'))
 // PigeonAI starts again when Settings close with its network, model or way of holding it changed.
 let pigeonAIKey = ''
 const pigeonAIKeyNow = () => JSON.stringify([settings.value.networkName || 'global', pigeonAIPrefs()])

@@ -66,7 +66,8 @@ async function jev(request: Request): Promise<Response> {
   const auth = request.headers.get('Authorization') ?? ''
   if (!/^Bearer \S{8,512}$/.test(auth)) return json({ ok: false, error: 'no key' }, 401)
   const text = await request.text()
-  if (text.length > 64 * 1024) return json({ ok: false, error: 'too large' }, 413)
+  // 256 KB: the step-by-step mode asks two questions about every legal move (about 30 KB in a middlegame).
+  if (text.length > 256 * 1024) return json({ ok: false, error: 'too large' }, 413)
   try { JSON.parse(text) } catch { return json({ ok: false, error: 'bad JSON' }, 400) }
   let answer: Response
   try { answer = await fetch(JEV_URL, { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: text }) } catch { return json({ ok: false, error: 'TypeSafe could not be reached' }, 502) }
