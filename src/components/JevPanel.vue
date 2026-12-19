@@ -44,17 +44,22 @@
       </div>
     </form>
 
+    <!-- The whole job first (every file the address names), then the file going now. -->
     <div v-if="progress" class="jev-progress" role="status">
       <div class="jev-line">
-        <span class="jev-name">{{ progress.name }}</span>
-        <span v-if="progress.files > 1" class="jev-count">File {{ progress.file }} of {{ progress.files }}</span>
+        <span class="jev-name">{{ size(doneBytes) }} of {{ size(totalBytes) }}<template v-if="progress.files > 1"> in all</template></span>
+        <span class="jev-count"><template v-if="rate">{{ size(rate) }}/s</template><template v-if="left"> · {{ left }} left</template></span>
       </div>
-      <span class="jev-bar" role="progressbar" :aria-valuenow="pct" aria-valuemin="0" aria-valuemax="100" :aria-label="`${progress.name}: ${pct}%`">
+      <span class="jev-bar" role="progressbar" :aria-valuenow="pct" aria-valuemin="0" aria-valuemax="100" :aria-label="`All: ${pct}%`">
         <span class="jev-fill" :style="{ width: `${pct}%` }"></span>
       </span>
       <div class="jev-line jev-small">
         <span>{{ progress.doing }}</span>
-        <span>{{ size(progress.bytes) }} of {{ size(progress.size) }}<template v-if="rate"> · {{ size(rate) }}/s</template></span>
+        <span v-if="progress.files > 1">File {{ progress.file }} of {{ progress.files }}</span>
+      </div>
+      <div v-if="progress.files > 1" class="jev-line jev-small">
+        <span class="jev-file">{{ progress.name }}</span>
+        <span>{{ size(progress.bytes) }} of {{ size(progress.size) }}</span>
       </div>
     </div>
 
@@ -110,7 +115,19 @@ let stopper: AbortController | null = null
 // Speed: the bytes the servers took over the last few seconds.
 let marks: [number, number][] = []
 
-const pct = computed(() => (progress.value && progress.value.size ? Math.floor((100 * progress.value.bytes) / progress.value.size) : 0))
+// The whole job when its size is known (a dataset's list gives every file's), else the file going now.
+const doneBytes = computed(() => progress.value?.allBytes ?? progress.value?.bytes ?? 0)
+const totalBytes = computed(() => progress.value?.allSize ?? progress.value?.size ?? 0)
+const pct = computed(() => (totalBytes.value ? Math.floor((100 * doneBytes.value) / totalBytes.value) : 0))
+/** Time left at the speed of the last few seconds, in words ("about 3 hours"). */
+const left = computed(() => {
+  if (!rate.value || !totalBytes.value) return ''
+  const s = (totalBytes.value - doneBytes.value) / rate.value
+  if (s < 90) return 'under 2 minutes'
+  if (s < 90 * 60) return `about ${Math.round(s / 60)} minutes`
+  if (s < 36 * 3600) return `about ${Math.round(s / 3600)} hour${Math.round(s / 3600) === 1 ? '' : 's'}`
+  return `about ${Math.round(s / 86400)} days`
+})
 
 function size(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)} GB`
@@ -121,13 +138,15 @@ function size(n: number): string {
 
 function onProgress(p: UploadProgress) {
   const was = progress.value
-  if (!was || was.name !== p.name) marks = []
+  // Speed from the whole job's bytes, so it carries on across files (a file's own count starts again at 0).
+  const at = p.allBytes ?? p.bytes
+  if (!was || (p.allBytes === undefined && was.name !== p.name)) marks = []
   progress.value = p
   const now = Date.now()
-  marks.push([now, p.bytes])
+  marks.push([now, at])
   while (marks.length > 2 && now - marks[0][0] > 8000) marks.shift()
   const span = now - marks[0][0]
-  rate.value = span > 1500 ? Math.max(0, ((p.bytes - marks[0][1]) * 1000) / span) : 0
+  rate.value = span > 1500 ? Math.max(0, ((at - marks[0][1]) * 1000) / span) : 0
 }
 
 async function start() {
@@ -200,7 +219,8 @@ onUnmounted(stop)
 .jev-input:focus-visible { outline: 2px solid var(--sheen); outline-offset: 1px; }
 .jev-progress { margin-top: 14px; }
 .jev-line { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.jev-name { font-weight: 600; overflow-wrap: anywhere; }
+.jev-name { font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.jev-file { overflow-wrap: anywhere; }
 .jev-count, .jev-small { font-size: 0.85rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .jev-bar {
   position: relative;

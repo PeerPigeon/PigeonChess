@@ -43,6 +43,9 @@ export interface UploadProgress {
   size: number
   /** What it is doing now, in words. */
   doing: string
+  /** The whole job (every file the address names): bytes the servers have, and its size, when known. */
+  allBytes?: number
+  allSize?: number
 }
 
 /** What the upload needs from the mesh: the storage servers' blobs, and a storage room by name. */
@@ -52,6 +55,8 @@ export interface UploadMesh {
   openRoom(name: string): Promise<{
     get(space: 'frozen' | 'public', key: string): Promise<unknown | null>
     put(space: 'frozen' | 'public', key: string, value: unknown, options?: { silent?: boolean; requireServers?: boolean }): Promise<unknown>
+    /** A space's records a page at a time, in key order (through the room's pages store). */
+    listPage?(space: 'public', options: { after?: string; limit?: number }): Promise<{ records: { key: string; value: unknown }[]; next: string | null }>
     close?(): Promise<void>
   }>
 }
@@ -246,12 +251,55 @@ export async function putFileOnPigeonFS(mesh: UploadMesh, file: RemoteFile, o: U
   return { id, name: file.name, size, url: file.url }
 }
 
-/** Every file an address names, onto PigeonFS, one after another. */
+/**
+ * The files PigeonFS lists on its servers (pfs/files/<id>: id, name, size), by name, read a page at a time
+ * from PigeonFS's room through its pages store (Dan's rule: lookups use pages). Empty if they can't be read.
+ */
+export async function filesOnPigeonFS(mesh: UploadMesh): Promise<Map<string, { id: string; size: number }>> {
+  const out = new Map<string, { id: string; size: number }>()
+  const room = await mesh.openRoom(PIGEONFS_ROOM).catch(() => null)
+  if (!room?.listPage) return out
+  try {
+    let after: string | undefined = SERVER_FILES_PREFIX
+    for (let pages = 0; pages < 200; pages++) {
+      const { records, next } = await room.listPage('public', { after, limit: 200 })
+      let past = false
+      for (const r of records) {
+        if (!r.key.startsWith(SERVER_FILES_PREFIX)) { past = r.key > SERVER_FILES_PREFIX; if (past) break; continue }
+        const v = r.value as { id?: unknown; name?: unknown; size?: unknown } | null
+        if (v && typeof v.id === 'string' && typeof v.name === 'string' && typeof v.size === 'number') out.set(v.name, { id: v.id, size: v.size })
+      }
+      if (past || !next) break
+      after = next
+    }
+  } catch { /* not readable now: nothing is taken as there */ } finally { await room.close?.().catch(() => {}) }
+  return out
+}
+
+/**
+ * Every file an address names, onto PigeonFS, one after another. A file PigeonFS already lists under the
+ * same name and size is not read or sent again (Dec 18: putting the whole dataset again started over with
+ * the file already there).
+ */
 export async function putAddressOnPigeonFS(mesh: UploadMesh, address: string, o: UploadOptions = {}, onFile?: (f: PutFile) => void): Promise<PutFile[]> {
   const files = await filesAt(address, o)
+  const there = await filesOnPigeonFS(mesh)
+  // The whole job's size, from the sizes the address's list gave (a single file's is learned as it starts).
+  const sizes = files.map((f) => f.size ?? 0)
+  const allSize = sizes.every((n) => n > 0) ? sizes.reduce((a, b) => a + b, 0) : undefined
   const out: PutFile[] = []
   for (let i = 0; i < files.length; i++) {
-    const put = await putFileOnPigeonFS(mesh, files[i], o, { file: i + 1, files: files.length })
+    const before = sizes.slice(0, i).reduce((a, b) => a + b, 0)
+    const each: UploadOptions = { ...o, onProgress: (p) => o.onProgress?.({ ...p, ...(allSize ? { allBytes: before + p.bytes, allSize } : {}) }) }
+    const listed = there.get(files[i].name)
+    if (listed && files[i].size !== undefined && listed.size === files[i].size) {
+      const done: PutFile = { id: listed.id, name: files[i].name, size: listed.size, url: files[i].url }
+      each.onProgress?.({ file: i + 1, files: files.length, name: files[i].name, bytes: listed.size, size: listed.size, doing: 'Already on PigeonFS' })
+      out.push(done)
+      onFile?.(done)
+      continue
+    }
+    const put = await putFileOnPigeonFS(mesh, files[i], each, { file: i + 1, files: files.length })
     out.push(put)
     onFile?.(put)
   }

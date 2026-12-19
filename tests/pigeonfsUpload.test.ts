@@ -49,6 +49,11 @@ function fakeMesh(o: { failAfter?: number } = {}) {
       return 1
     },
     openRoom: async (name) => ({
+      listPage: async (space, { after = '', limit = 200 }) => {
+        const keys = [...records.keys()].filter((k) => k.startsWith(`${name}|${space}|`)).map((k) => k.slice(`${name}|${space}|`.length)).filter((k) => k > after).sort()
+        const page = keys.slice(0, limit)
+        return { records: page.map((key) => ({ key, value: records.get(`${name}|${space}|${key}`) })), next: keys.length > limit ? page[page.length - 1] : null }
+      },
       get: async (space, key) => records.get(`${name}|${space}|${key}`) ?? null,
       put: async (space, key, value) => {
         if (space === 'frozen' && records.has(`${name}|${space}|${key}`)) throw new Error('Write denied for frozen space key')
@@ -190,9 +195,40 @@ test('a dataset address: every file in it, by Hugging Face’s list, one after a
     assert.equal(files[0].url, 'https://huggingface.co/datasets/Lichess/chess-position-evaluations/resolve/main/data/data_0000.parquet')
     assert.equal(lists[0], 'https://huggingface.co/api/datasets/Lichess/chess-position-evaluations/tree/main?recursive=true&limit=1000')
     const order: string[] = []
-    const put = await putAddressOnPigeonFS(m.mesh, 'https://huggingface.co/datasets/Lichess/chess-position-evaluations', { fetch: viaHere, retryMs: 1 }, (f) => order.push(f.name))
+    const seen: { all?: number; size?: number }[] = []
+    const put = await putAddressOnPigeonFS(m.mesh, 'https://huggingface.co/datasets/Lichess/chess-position-evaluations', { fetch: viaHere, retryMs: 1, onProgress: (p) => seen.push({ all: p.allBytes, size: p.allSize }) }, (f) => order.push(f.name))
+    // The whole job is counted across files: its size is both files', and it only ever goes up, to the end.
+    assert.ok(seen.every((x) => x.size === a.length + b.length))
+    assert.ok(seen.every((x, i) => i === 0 || (x.all ?? 0) >= (seen[i - 1].all ?? 0)))
+    assert.equal(seen[seen.length - 1].all, a.length + b.length)
     assert.deepEqual(order, files.map((f) => f.name))
     assert.deepEqual(rebuilt(m, put[0].id), a)
     assert.deepEqual(rebuilt(m, put[1].id), b)
+  } finally { await web.close() }
+})
+
+test('a dataset put again: files PigeonFS already lists (same name and size) are not read or sent again', async () => {
+  const a = random(CHUNK_BYTES * 2, 21), b = random(500, 22)
+  const web = await fileServer({ '/a': a, '/b': b })
+  const viaHere: typeof fetch = async (input, init) => {
+    const url = String(input)
+    if (url.startsWith('https://huggingface.co/api/')) {
+      return new Response(JSON.stringify([
+        { type: 'file', path: 'data/data_0000.parquet', size: a.length },
+        { type: 'file', path: 'data/data_0001.parquet', size: b.length },
+      ]), { status: 200 })
+    }
+    return fetch(web.url(url.endsWith('data_0000.parquet') ? '/a' : '/b'), init)
+  }
+  const m = fakeMesh()
+  try {
+    const first = await putAddressOnPigeonFS(m.mesh, 'https://huggingface.co/datasets/x/y', { fetch: viaHere, retryMs: 1 })
+    const askedBefore = web.asked.length, putsBefore = m.puts()
+    const said: string[] = []
+    const again = await putAddressOnPigeonFS(m.mesh, 'https://huggingface.co/datasets/x/y', { fetch: viaHere, retryMs: 1, onProgress: (p) => said.push(p.doing) })
+    assert.equal(web.asked.length, askedBefore, 'nothing read from the address again')
+    assert.equal(m.puts(), putsBefore, 'nothing sent to the servers again')
+    assert.deepEqual(again.map((f) => f.id), first.map((f) => f.id))
+    assert.ok(said.includes('Already on PigeonFS'))
   } finally { await web.close() }
 })
