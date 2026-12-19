@@ -22,8 +22,12 @@ export const RUN_BYTES = 64 * CHUNK_BYTES
 export const PIGEONFS_ROOM = 'pigeonfs:main'
 const MANIFEST_PREFIX = 'pfs/m/'
 const SERVER_FILES_PREFIX = 'pfs/files/'
-/** Chunks on their way to the servers at once. */
-const LANES = 12
+/**
+ * Chunks on their way to the servers at once. Two: measured Dec 18 from the Air to the one storage server,
+ * the link took about 150 kB/s whether one, two or three went at once, and twelve at once made most of them
+ * time out (16 s), which only sent them again.
+ */
+const LANES = 2
 const TRIES = 6
 
 export interface Manifest { v: 1; name: string; size: number; type: string; chunkBytes: number; chunks: string[] }
@@ -177,14 +181,18 @@ async function readRange(url: string, start: number, end: number, o: UploadOptio
   }
 }
 
-/** One chunk onto the servers (several tries: a server may be busy, or the link to it just up). */
-async function putChunk(mesh: UploadMesh, bytes: Uint8Array, o: UploadOptions): Promise<void> {
+/**
+ * One chunk onto the servers. It keeps trying until a server takes it or the upload is stopped: a server
+ * busy, a link dropped and made again, or a server restarting are all passing, and giving up there threw
+ * away a long upload's run (Dec 18). After a few tries it says it is waiting.
+ */
+async function putChunk(mesh: UploadMesh, bytes: Uint8Array, o: UploadOptions, waiting: (on: boolean) => void): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     o.signal?.throwIfAborted()
     const took = await mesh.putBlob(bytes).catch(() => 0)
-    if (took >= 1) return
-    if (attempt >= TRIES) throw new Error('No storage server took a part of the file (none linked, or they are full)')
-    await wait((o.retryMs ?? 1500) * 2 ** (attempt - 1), o.signal)
+    if (took >= 1) { if (attempt > 3) waiting(false); return }
+    if (attempt === 3) waiting(true)
+    await wait(Math.min(15_000, (o.retryMs ?? 1500) * 2 ** (attempt - 1)), o.signal)
   }
 }
 
@@ -213,7 +221,7 @@ export async function putFileOnPigeonFS(mesh: UploadMesh, file: RemoteFile, o: U
     await Promise.all(Array.from({ length: Math.min(LANES, parts.length) }, async () => {
       while (next < parts.length) {
         const i = next++
-        await putChunk(mesh, parts[i], o)
+        await putChunk(mesh, parts[i], o, (on) => report(done, size, on ? 'Waiting for a storage server to take it' : 'Putting it on the storage servers'))
         done += parts[i].length
         report(done, size, 'Putting it on the storage servers')
       }

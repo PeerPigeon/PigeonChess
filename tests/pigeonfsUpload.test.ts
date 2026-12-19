@@ -98,7 +98,7 @@ test('a file at a web address goes onto PigeonFS whole, in PigeonFS’s own form
   } finally { await web.close() }
 })
 
-test('stopped part way, the same address carries on from the last run the servers took', async () => {
+test('with no server taking parts it waits, not gives up; stopped, the same address carries on from the last run the servers took', async () => {
   const data = random(RUN_BYTES * 2 + 1000, 5)
   const web = await fileServer({ '/big.bin': data })
   const places = memoryPlaces()
@@ -106,7 +106,13 @@ test('stopped part way, the same address carries on from the last run the server
   const m = fakeMesh({ failAfter: 64 + 3 })
   const file = { url: web.url('/big.bin'), name: 'big.bin' }
   try {
-    await assert.rejects(putFileOnPigeonFS(m.mesh, file, { places, retryMs: 1 }), /No storage server took/)
+    // It waits (it doesn't give up) until stopped.
+    const stop = new AbortController()
+    const said: string[] = []
+    const going = putFileOnPigeonFS(m.mesh, file, { places, retryMs: 1, signal: stop.signal, onProgress: (p) => said.push(p.doing) })
+    while (!said.includes('Waiting for a storage server to take it')) await new Promise((r) => setTimeout(r, 5))
+    stop.abort(new Error('Stopped'))
+    await assert.rejects(going, /Stopped/)
     assert.equal(places.map.get(file.url)?.hashes.length, 64, 'the first run is kept as done; the half-done second is not')
     const askedBefore = web.asked.length
     m.heal()
@@ -126,7 +132,9 @@ test('a file that changed at its address since starts over', async () => {
   const m = fakeMesh({ failAfter: 64 })
   const file = { url: web.url('/f.bin'), name: 'f.bin' }
   try {
-    await assert.rejects(putFileOnPigeonFS(m.mesh, file, { places, retryMs: 1 }))
+    const stop = new AbortController()
+    const going = putFileOnPigeonFS(m.mesh, file, { places, retryMs: 1, signal: stop.signal, onProgress: (p) => { if (p.doing.startsWith('Waiting')) stop.abort(new Error('Stopped')) } })
+    await assert.rejects(going, /Stopped/)
     assert.equal(places.map.get(file.url)?.hashes.length, 64)
     tag = '"two"'
     m.heal()
