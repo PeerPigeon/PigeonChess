@@ -11,7 +11,8 @@
         <li v-if="!chat.messages.value.length" class="empty">Nobody has said anything here yet.{{ signedIn ? ' Say hello, or ask for a game. Mention PigeonAI to get an answer from it.' : '' }}</li>
         <li v-for="m in chat.messages.value" :key="m.key" :class="{ mine: m.signer === me, bot: !!m.bot }">
           <span class="who">{{ m.bot ? `${m.bot}` : m.name }}<small v-if="m.bot"> via {{ m.name }}</small></span>
-          <time class="when" :datetime="new Date(m.at).toISOString()" :title="fullTime(m.at)">{{ timeAgo(m.at, now) }}</time>
+          <!-- "3 days ago"; pointed at (or tapped, or focused), the full date and time in its place. -->
+          <time class="when" tabindex="0" :datetime="new Date(m.at).toISOString()" :aria-label="`${timeAgo(m.at, now)}, ${fullTime(m.at)}`"><span class="rel" aria-hidden="true">{{ timeAgo(m.at, now) }}</span><span class="full" aria-hidden="true">{{ fullTime(m.at) }}</span></time>
           <button v-if="m.signer !== me" class="mute" :title="`Mute ${m.name}: their messages are hidden on this device`" @click="muteInChat(m.signer)">Mute</button>
           <p class="text">{{ m.text }}</p>
         </li>
@@ -75,7 +76,11 @@ watch(() => [chat.messages.value.length, chat.open.value], async () => {
 .who { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .who small { font-weight: 400; color: var(--ink-2); }
 .bot .who { color: var(--sheen-deep, var(--ink)); }
-.when { font-size: 0.75rem; color: var(--ink-2); }
+.when { font-size: 0.75rem; color: var(--ink-2); cursor: default; border-radius: 3px; }
+.when .full { display: none; }
+.when:hover .rel, .when:focus .rel { display: none; }
+.when:hover .full, .when:focus .full { display: inline; color: var(--ink); }
+.when:focus-visible { outline: 2px solid var(--sheen); outline-offset: 1px; }
 .mute { justify-self: end; font-size: 0.75rem; color: var(--ink-2); background: transparent; border: 0; padding: 0; opacity: 0; }
 .chat-list li:hover .mute, .mute:focus { opacity: 1; }
 @media (hover: none) { .mute { opacity: 0.7; } }
