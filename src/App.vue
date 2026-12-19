@@ -469,7 +469,7 @@
           <button v-if="isAIGame && !isPigeonVariant" class="btn" :aria-pressed="showBestMoves" :class="{ on: showBestMoves }" @click="showBestMoves = !showBestMoves">
             {{ showBestMoves ? 'Hide best moves' : 'Show best moves' }}
           </button>
-          <button class="btn btn-stop" @click="handleResign">Resign</button>
+          <button class="btn btn-stop" @click="handleResign">{{ stopLabel }}</button>
         </div>
 
         <div class="seat seat-bottom" :class="{ running: isMyTurn && currentGame?.status !== 'finished', check: isMyKingInCheck }">
@@ -638,10 +638,13 @@
     <div v-if="showLeaveGameModal" class="sheet-backdrop">
       <div class="sheet" role="alertdialog" aria-modal="true">
         <h3>Leave this game?</h3>
-        <p>{{ isAIGame ? 'Going home ends your game against the computer, as a loss.' : 'Going home resigns it: it ends now and counts as a loss.' }}</p>
+        <p v-if="isAIGame">Going home ends your game against the computer, as a loss.</p>
+        <p v-else-if="leaveAction === 'abort'">No moves have been made, so going home just calls the game off — no result.</p>
+        <p v-else-if="leaveAction === 'draw'">Only one move has been made, so going home ends the game as a draw, not a loss.</p>
+        <p v-else>Going home resigns it: it ends now and counts as a loss.</p>
         <div class="sheet-actions">
           <button class="btn" @click="showLeaveGameModal = false">Keep playing</button>
-          <button class="btn btn-stop" @click="leaveGameAndGoHome">{{ isAIGame ? 'Leave' : 'Resign and leave' }}</button>
+          <button class="btn btn-stop" @click="leaveGameAndGoHome">{{ isAIGame ? 'Leave' : leaveAction === 'abort' ? 'Abort and leave' : leaveAction === 'draw' ? 'Draw and leave' : 'Resign and leave' }}</button>
         </div>
       </div>
     </div>
@@ -711,6 +714,7 @@ import { createChess, isJevPage, isPigeonVariant } from './utils/variant'
 import JevPanel from './components/JevPanel.vue'
 import { jevMode, jevMove } from './utils/jev'
 import { boardRef } from './utils/boardRef'
+import { earlyLeaveAction, firstMoveTimeoutAction } from './utils/earlyPhase'
 import { pigeonSearch } from './utils/pigeonAi'
 import { usePeerPigeon, migrateSignalingUrls } from './composables/usePeerPigeon'
 /** What's new (public/notes/index.html), opened from the build in the footer. */
@@ -1598,9 +1602,26 @@ const goHome = () => {
   else if (currentGame.value) returnToLobby()
   window.scrollTo({ top: 0 })
 }
+// What leaving the current game does, for the confirm wording and the action.
+const leaveAction = computed<'abort' | 'draw' | 'resign'>(() =>
+  isAIGame.value ? 'resign' : earlyLeaveAction(currentGame.value?.moves?.length ?? 0))
+
+// The stop button reads "Abort" until the game is under way (both sides moved),
+// then "Resign". Against the computer it is always a resignation.
+const stopLabel = computed(() => (!isAIGame.value && (currentGame.value?.moves?.length ?? 2) < 2) ? 'Abort' : 'Resign')
+
 const leaveGameAndGoHome = async () => {
   showLeaveGameModal.value = false
-  if (currentGame.value?.status === 'active') await confirmResign()
+  const game = currentGame.value
+  if (game?.status === 'active') {
+    // Leaving a game that is under way resigns it. Before both sides have moved
+    // it is not a loss: with no moves it aborts (no result); with one move made
+    // it ends as a draw (Dan, Dec 19). Against the computer it is always a loss.
+    const action = isAIGame.value ? 'resign' : earlyLeaveAction(game.moves.length)
+    if (action === 'abort') await abortGame()
+    else if (action === 'draw') await drawByAgreement()
+    else await confirmResign()
+  }
   returnToLobby()
   window.scrollTo({ top: 0 })
 }
@@ -2957,6 +2978,10 @@ const showResignConfirmModal = ref(false)
 
 // Draw and Takeback offers
 const incomingDrawOffer = ref<{ from: string } | null>(null)
+// Once one side has moved, a game can't be aborted; a side that wants out, or a
+// missed first reply, offers the other side a draw instead (Dan, Dec 19). This
+// marks that we have such a draw pending, so our own leaving takes it too.
+const abortDrawPending = ref(false)
 const incomingTakebackRequest = ref<{ from: string } | null>(null)
 
 // Timer state
@@ -3356,8 +3381,18 @@ const catchUpMoves = (moves: unknown) => {
   if (caughtUp === 1) playSoundForLastMove()
 }
 
-// A new turn starts the first-move and long-move clocks again.
-watch(() => currentGame.value?.moves?.length, () => { turnStartedAt = Date.now() })
+// A new turn starts the first-move and long-move clocks again. Once a reply is
+// made the game is under way, so a pending abort-draw (offered when the reply
+// was missing) no longer applies.
+watch(() => currentGame.value?.moves?.length, (n, before) => {
+  turnStartedAt = Date.now()
+  // The reply that makes the game under way (one move becomes two) clears a
+  // pending abort-draw, offered only while a side still owed its first move.
+  if ((n ?? 0) === 2 && (before ?? 0) === 1) {
+    abortDrawPending.value = false
+    incomingDrawOffer.value = null
+  }
+})
 
 const startWatchdog = () => {
   stopWatchdog()
@@ -3413,9 +3448,12 @@ const watchdogTick = () => {
     }
   }
 
-  // First move of each side
+  // First move of each side. With no moves yet, missing it aborts the game (no
+  // result). Once one side has moved, the game can't be aborted any more, so a
+  // missed reply offers the other side a draw instead (Dan, Dec 19).
   if (judge && plies < 2 && onTurnFor > firstMoveSeconds(tc)) {
-    abortGame()
+    if (firstMoveTimeoutAction(plies) === 'abort') abortGame()
+    else offerAbortDraw()
     return
   }
 
@@ -3508,6 +3546,31 @@ const abortGame = async () => {
   keepEnding()
   if (to) sendMessage(to, lastEnding).catch(() => {})
   returnToLobby()
+}
+
+/** One side has moved, the other hasn't: offer that side a draw in place of aborting. */
+const offerAbortDraw = async () => {
+  const game = currentGame.value
+  if (!game || game.status !== 'active' || !opponentId.value) return
+  if (abortDrawPending.value) return
+  abortDrawPending.value = true
+  sendMessage(opponentId.value, JSON.stringify({ type: 'draw_offer', gameId: game.id })).catch(() => {})
+}
+
+/** End the game as a draw by agreement, and tell the opponent. */
+const drawByAgreement = async () => {
+  const game = currentGame.value
+  if (!game || !myPlayer.value || game.status !== 'active') return
+  stopWatchdog()
+  if (timerInterval) clearInterval(timerInterval)
+  abortDrawPending.value = false
+  incomingDrawOffer.value = null
+  game.result = 'draw'
+  endReason.value = 'agreement'
+  lastEnding = JSON.stringify({ type: 'draw_accept', gameId: game.id })
+  keepEnding()
+  if (opponentId.value) sendMessage(opponentId.value, JSON.stringify({ type: 'draw_accept', gameId: game.id })).catch(() => {})
+  endGame()
 }
 
 /** Their clock reached zero on their move. */
@@ -4210,6 +4273,16 @@ const handleMove = async (from: string, to: string, promotion?: 'q' | 'r' | 'b' 
 }
 
 const handleResign = async () => {
+  const game = currentGame.value
+  // Before the game is under way, this button is an abort, not a resignation
+  // (Dan, Dec 19): with no moves it aborts the game; with one move made it can't
+  // be aborted, so it offers the other side a draw. Only a game under way (or
+  // one against the computer) asks to confirm a resignation.
+  if (!isAIGame.value && game && game.status === 'active') {
+    const plies = game.moves.length
+    if (plies === 0) { await abortGame(); return }
+    if (plies === 1) { await offerAbortDraw(); return }
+  }
   showResignConfirmModal.value = true
 }
 
@@ -5132,8 +5205,10 @@ const handleMessage = async (event: any) => {
         break
         
       case 'draw_accept':
-        // Draw was accepted
+        // Draw was accepted (a normal offer, or a pending abort-draw taken).
         console.log('Draw accepted by opponent, calling endGame()')
+        abortDrawPending.value = false
+        incomingDrawOffer.value = null
         if (currentGame.value) {
           currentGame.value.result = 'draw'
           endReason.value = 'agreement'
