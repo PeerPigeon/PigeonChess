@@ -84,7 +84,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { UploadMesh } from '@/utils/pigeonfsUpload'
-import { stopUpload, startUpload, uploadAddress, uploadBad, uploadBusy, uploadDone, uploadDoneBytes, uploadNote, uploadProgress, uploadRate, uploadTotalBytes } from '@/utils/uploadJob'
+import { stopUpload, startUpload, uploadAddress, uploadBad, uploadBusy, uploadDone, uploadDoneBytes, uploadNote, uploadProgress, uploadRate, uploadAverage, uploadTotalBytes } from '@/utils/uploadJob'
 import { jevKey, jevMode, setJevKey, setJevMode, type JevMode } from '@/utils/jev'
 
 const props = defineProps<{ mesh: UploadMesh }>()
@@ -118,13 +118,17 @@ const note = uploadNote
 const bad = uploadBad
 const done = uploadDone
 const rate = uploadRate
+const average = uploadAverage
 const doneBytes = uploadDoneBytes
 const totalBytes = uploadTotalBytes
 const pct = computed(() => (totalBytes.value ? Math.floor((100 * doneBytes.value) / totalBytes.value) : 0))
-/** Time left at the speed of the last few seconds, in words ("about 3 hours"). */
+/**
+ * Time left in words ("about 3 hours"), at this run's average speed (Dec 19: the last few seconds' speed,
+ * bursty, kept saying "about 2 hours" for hours). Nothing until a minute of sending.
+ */
 const left = computed(() => {
-  if (!rate.value || !totalBytes.value) return ''
-  const s = (totalBytes.value - doneBytes.value) / rate.value
+  if (!average.value || !totalBytes.value) return ''
+  const s = (totalBytes.value - doneBytes.value) / average.value
   if (s < 90) return 'under 2 minutes'
   if (s < 90 * 60) return `about ${Math.round(s / 60)} minutes`
   if (s < 36 * 3600) return `about ${Math.round(s / 3600)} hour${Math.round(s / 3600) === 1 ? '' : 's'}`

@@ -16,10 +16,14 @@ export const uploadNote = ref('')
 export const uploadBad = ref(false)
 export const uploadDone = ref<PutFile[]>(read<PutFile[]>(DONE_KEY, []))
 export const uploadRate = ref(0)
+/** The average speed of this run's sending (files skipped as already there left out), for the time left. */
+export const uploadAverage = ref(0)
 
 let stopper: AbortController | null = null
 // Speed: the bytes the servers took over the last few seconds.
 let marks: [number, number][] = []
+// The run's own sending: bytes sent and since when (a skipped file's jump is not sending).
+let sent = 0, sendingSince = 0, lastAt = -1
 
 // The whole job when its size is known (a dataset's list gives every file's), else the file going now.
 export const uploadDoneBytes = computed(() => uploadProgress.value?.allBytes ?? uploadProgress.value?.bytes ?? 0)
@@ -32,6 +36,13 @@ function onProgress(p: UploadProgress) {
   if (!was || (p.allBytes === undefined && was.name !== p.name)) marks = []
   uploadProgress.value = p
   const now = Date.now()
+  if (lastAt >= 0 && at > lastAt && p.doing !== 'Already on PigeonFS') {
+    if (!sendingSince) sendingSince = now
+    sent += at - lastAt
+  }
+  lastAt = at
+  // Only after a minute of sending, so a first burst doesn't promise too much.
+  uploadAverage.value = sendingSince && now - sendingSince > 60_000 ? (sent * 1000) / (now - sendingSince) : 0
   marks.push([now, at])
   while (marks.length > 2 && now - marks[0][0] > 8000) marks.shift()
   const span = now - marks[0][0]
@@ -44,6 +55,7 @@ export async function startUpload(mesh: UploadMesh): Promise<void> {
   uploadBusy.value = true
   uploadBad.value = false
   uploadNote.value = ''
+  sent = 0; sendingSince = 0; lastAt = -1; uploadAverage.value = 0
   stopper = new AbortController()
   const signal = stopper.signal
   try { localStorage.setItem(ADDRESS_KEY, JSON.stringify(uploadAddress.value)) } catch { /* no storage: not remembered */ }
