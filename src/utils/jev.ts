@@ -3,9 +3,9 @@
  *
  * One Choice question per move: the state is the position (its FEN, each side's pieces by square, whose
  * move it is, the moves so far), and the options are every legal move, named in SAN and described in
- * words, each with what it does to the material once the exchanges on its square are over (Dec 19: Jev
- * gave a rook for a knight with nothing to show for it). The usual piece values are in the state and the
- * instructions. Jev answers with one option and a probability for each; the option it picks is played. It is
+ * words. The usual piece values are in the state and the instructions (Dec 19, Dan: Jev gave a rook for a
+ * knight with nothing to show for it). Nothing worked out here or by an engine is given to it (Dan,
+ * Dec 19): only the position, and, once positions can be looked up, what the Lichess data holds. Jev answers with one option and a probability for each; the option it picks is played. It is
  * given the options in a new random order each time, since it leans toward the first one it is given.
  *
  * TypeSafe's API refuses requests from web pages (it allows no page's origin), so the page asks this
@@ -48,53 +48,6 @@ export function describeMove(m: Legal): string {
 /** The usual piece values (the king is never traded). */
 export const PIECE_VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
 
-type Board = ReturnType<typeof createChess>
-
-/**
- * What the side to move can win on `square` by capturing there, the cheapest piece first, each side
- * stopping when going on would lose (a static exchange: only that square, no other threats).
- */
-function exchangeOn(board: Board, square: string, depth = 0): number {
-  if (depth > 16) return 0
-  const takes = (board.moves({ verbose: true }) as Legal[]).filter((m) => m.to === square && m.captured)
-  if (!takes.length) return 0
-  const least = takes.reduce((a, b) => (PIECE_VALUE[a.piece] <= PIECE_VALUE[b.piece] ? a : b))
-  const won = PIECE_VALUE[least.captured!] + (least.promotion ? PIECE_VALUE[least.promotion] - 1 : 0)
-  board.move(least.san)
-  const back = exchangeOn(board, square, depth + 1)
-  board.undo()
-  return Math.max(0, won - back)
-}
-
-/**
- * The material a move wins or loses once the exchanges on its square are over: what it takes, less what
- * the other side then wins back there. 0 for a quiet move whose piece is safe where it lands.
- */
-export function materialAfter(board: Board, m: Legal): number {
-  const took = (m.captured ? PIECE_VALUE[m.captured] : 0) + (m.promotion ? PIECE_VALUE[m.promotion] - 1 : 0)
-  board.move(m.san)
-  const lost = board.isCheckmate() ? 0 : exchangeOn(board, m.to)
-  board.undo()
-  return took - lost
-}
-
-/** The move in words, with what it does to the material ("…, material: −2 (a rook given for a knight)"). */
-function describeWithMaterial(board: Board, m: Legal): string {
-  const net = materialAfter(board, m)
-  const text = describeMove(m)
-  if (m.san.endsWith('#')) return text
-  if (net === 0 && !m.captured) return text
-  const sign = net > 0 ? `+${net}` : net < 0 ? `−${-net}` : '0'
-  const why = m.captured && net < PIECE_VALUE[m.captured]
-    ? ` (wins a ${PIECE[m.captured]} worth ${PIECE_VALUE[m.captured]}, but the ${PIECE[m.piece]} worth ${PIECE_VALUE[m.piece]} can then be taken)`
-    : m.captured ? ` (wins a ${PIECE[m.captured]} worth ${PIECE_VALUE[m.captured]})`
-      : m.promotion ? (net < PIECE_VALUE[m.promotion] - 1 ? ` (promotes, but the new ${PIECE[m.promotion]} can then be taken)` : ` (promotes to a ${PIECE[m.promotion]})`)
-        : ` (the ${PIECE[m.piece]} worth ${PIECE_VALUE[m.piece]} can be taken on ${m.to})`
-  return `${text}; material after the exchanges on ${m.to}: ${sign}${why}`
-}
-
-const material = (list: string[]) => list.reduce((sum, p) => sum + (PIECE_VALUE[Object.keys(PIECE).find((k) => p.startsWith(PIECE[k]))!] ?? 0), 0)
-
 const shuffled = <T,>(list: T[], random: () => number): T[] => {
   const out = [...list]
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]] }
@@ -111,7 +64,7 @@ export function jevRequest(fen: string, history: string[] = [], random: () => nu
     for (const p of row) if (p) pieces[p.color === 'w' ? 'white' : 'black'].push(`${PIECE[p.type]} ${p.square}`)
   }
   const criteria: Record<string, string> = {}
-  for (const m of shuffled(legal, random)) criteria[m.san] = describeWithMaterial(board, m)
+  for (const m of shuffled(legal, random)) criteria[m.san] = describeMove(m)
   return {
     legal: legal.map((m) => m.san),
     body: {
@@ -119,12 +72,11 @@ export function jevRequest(fen: string, history: string[] = [], random: () => nu
       state: {
         game: 'chess', fen, side_to_move: side, white_pieces: pieces.white, black_pieces: pieces.black, moves_so_far: history,
         piece_values: { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 },
-        material: { white: material(pieces.white), black: material(pieces.black) },
       },
       questions: {
         move: {
           type: 'choice',
-          instructions: `Which move is the best move for ${side} in this chess position? Pieces are worth pawn 1, knight 3, bishop 3, rook 5, queen 9. Each move says what it does to the material once the exchanges on its square are over. A move that loses material is a sacrifice: choose it only when it wins more later, such as a checkmate or a bigger piece.`,
+          instructions: `Which move is the best move for ${side} in this chess position? Pieces are worth pawn 1, knight 3, bishop 3, rook 5, queen 9. Giving up more than you win is a sacrifice: worth it only when it wins more later, such as a checkmate or a bigger piece.`,
           criteria,
         },
       },
