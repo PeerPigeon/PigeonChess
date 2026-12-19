@@ -11,7 +11,7 @@
         <li v-if="!chat.messages.value.length" class="empty">Nobody has said anything here yet.{{ signedIn ? ' Say hello, or ask for a game. Mention PigeonAI to get an answer from it.' : '' }}</li>
         <li v-for="m in chat.messages.value" :key="m.key" :class="{ mine: m.signer === me, bot: !!m.bot }">
           <span class="who">{{ m.bot ? `${m.bot}` : m.name }}<small v-if="m.bot"> via {{ m.name }}</small></span>
-          <span class="when">{{ time(m.at) }}</span>
+          <time class="when" :datetime="new Date(m.at).toISOString()" :title="fullTime(m.at)">{{ timeAgo(m.at, now) }}</time>
           <button v-if="m.signer !== me" class="mute" :title="`Mute ${m.name}: their messages are hidden on this device`" @click="muteInChat(m.signer)">Mute</button>
           <p class="text">{{ m.text }}</p>
         </li>
@@ -29,8 +29,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useLobbyChat, sendLobbyChat, muteInChat, setChatOpen } from '@/composables/useLobbyChat'
+import { fullTime, timeAgo } from '@/utils/timeAgo'
 
 const props = defineProps<{ room: string; name: string; note?: string; signedIn: boolean }>()
 const emit = defineEmits<{ sent: [text: string]; login: [] }>()
@@ -40,7 +41,10 @@ const draft = ref('')
 const note = ref('')
 const list = ref<HTMLOListElement | null>(null)
 
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+// When each message was said, relative to now ("3 days ago"; the full date and time on hover), kept current.
+const now = ref(Date.now())
+const ticker = setInterval(() => { now.value = Date.now() }, 30_000)
+onUnmounted(() => clearInterval(ticker))
 const send = async () => {
   const text = draft.value
   note.value = ''
