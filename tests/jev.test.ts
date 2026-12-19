@@ -17,7 +17,7 @@ test('the question for Jev: one choice, every legal move an option, the position
   assert.equal(state.fen, START)
   assert.equal(state.side_to_move, 'white')
   assert.equal(state.white_pieces.length, 16)
-  assert.ok(state.black_pieces.includes('king e8'))
+  assert.ok(state.black_pieces.includes('king e8 (attacked by nothing; defended by queen d8)'))
   assert.equal(body.model, 'jev-latest')
 })
 
@@ -29,8 +29,8 @@ test('the options come in a new order each time (Jev leans toward the first)', (
 
 test('moves in words: captures, en passant, castling, promotion, check and mate', () => {
   const words = (fen: string) => Object.fromEntries(Object.entries((jevRequest(fen).body.questions as any).move.criteria))
-  assert.equal(words('rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2').exd5, 'pawn from e4 takes pawn on d5')
-  assert.equal(words('rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3').exf6, 'pawn from e5 takes pawn on f6 en passant')
+  assert.equal(words('rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2').exd5, 'pawn from e4 takes pawn on d5; on d5 it is then attacked by queen d8 and defended by nothing')
+  assert.equal(words('rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3').exf6, 'pawn from e5 takes pawn on f6 en passant; on f6 it is then attacked by knight g8, pawn e7, pawn g7 and defended by nothing')
   const castle = words('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1')
   assert.equal(castle['O-O'], 'castles kingside')
   assert.equal(castle['O-O-O'], 'castles queenside')
@@ -57,11 +57,17 @@ test('Jev’s answer: its choice is the move; anything else is no move, said in 
   assert.deepEqual(await jevMove(START, [], { key: '' }), { move: null, why: 'has no key in this browser' })
 })
 
-test('Jev is told the piece values, and nothing worked out about the moves', () => {
-  const { body } = jevRequest('4k3/8/4p3/3n4/8/8/8/3RK3 w - - 0 1', [], () => 0.5)
+test('Jev is told the piece values and who attacks and defends what, and nothing added up', () => {
+  // 1. d4 d5 2. Bf4 Bf5 3. Nc3: Bxc2 takes a pawn the queen on d1 defends.
+  const { body } = jevRequest('rn1qkbnr/ppp1pppp/8/3p1b2/3P1B2/2N5/PPP1PPPP/R2QKBNR b KQkq - 3 3', [], () => 0.5)
   const q = (body.questions as { move: { instructions: string; criteria: Record<string, string> } }).move
-  assert.equal((body.state as { piece_values: Record<string, number> }).piece_values.rook, 5)
+  const state = body.state as { piece_values: Record<string, number>; white_pieces: string[] }
+  assert.equal(state.piece_values.rook, 5)
   assert.match(q.instructions, /in this chess position\? Pieces are worth pawn 1, knight 3, bishop 3, rook 5, queen 9\.$/)
-  assert.equal(q.criteria['Rxd5'], 'rook from d1 takes knight on d5')
+  assert.equal(q.criteria['Bxc2'], 'bishop from f5 takes pawn on c2; on c2 it is then attacked by queen d1 and defended by nothing')
+  assert.ok(state.white_pieces.includes('pawn c2 (attacked by bishop f5; defended by queen d1)'))
+  // A move to a square nothing attacks says only the move.
+  assert.equal(q.criteria['e6'], 'pawn from e7 to e6')
   assert.ok(!('material' in (body.state as object)))
+  assert.doesNotMatch(JSON.stringify(body), /material|worth \d.*can be taken/)
 })

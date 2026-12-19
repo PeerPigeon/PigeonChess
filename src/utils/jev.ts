@@ -3,8 +3,10 @@
  *
  * One Choice question per move: the state is the position (its FEN, each side's pieces by square, whose
  * move it is, the moves so far), and the options are every legal move, named in SAN and described in
- * words. The usual piece values are in the state and the instructions (Dan, Dec 19); nothing else is
- * worked out for it. Jev answers with one option and a probability for each; the option it picks is played. It is
+ * words. The usual piece values are in the state and the instructions (Dan, Dec 19). Facts that can be read
+ * straight off the board are given too (Dan, Dec 19: it took a protected pawn with a bishop): which pieces
+ * attack and defend each piece, and, for each move, which pieces attack and defend the square it lands on.
+ * Nothing is added up or judged for it (no material sums, no engine). Jev answers with one option and a probability for each; the option it picks is played. It is
  * given the options in a new random order each time, since it leans toward the first one it is given.
  *
  * TypeSafe's API refuses requests from web pages (it allows no page's origin), so the page asks this
@@ -44,6 +46,38 @@ export function describeMove(m: Legal): string {
   return text
 }
 
+type Color = 'w' | 'b'
+type Board = { get(square: string): { type: string; color: Color } | undefined | null; attackers(square: string, by?: Color): string[]; move(san: string): unknown; undo(): unknown; turn(): Color }
+
+/** The pieces of one side that attack a square, in words ("queen d1, knight c3"), or "nothing". */
+function piecesOn(board: Board, squares: string[]): string {
+  const named = squares.map((sq) => { const p = board.get(sq); return p ? `${PIECE[p.type]} ${sq}` : '' }).filter(Boolean)
+  return named.length ? named.join(', ') : 'nothing'
+}
+
+/** A piece on the board with who attacks and defends it: "pawn c2 (attacked by bishop f5; defended by queen d1)". */
+function pieceWithGuards(board: Board, square: string, type: string, color: Color): string {
+  const them: Color = color === 'w' ? 'b' : 'w'
+  const attacked = board.attackers(square, them)
+  const defended = board.attackers(square, color)
+  if (!attacked.length && !defended.length) return `${PIECE[type]} ${square}`
+  return `${PIECE[type]} ${square} (attacked by ${piecesOn(board, attacked)}; defended by ${piecesOn(board, defended)})`
+}
+
+/** The move in words, then who attacks and defends the square it lands on once it is played. */
+function describeWithGuards(board: Board, m: Legal): string {
+  const text = describeMove(m)
+  if (m.san.endsWith('#')) return text
+  const mover = board.turn()
+  const them: Color = mover === 'w' ? 'b' : 'w'
+  board.move(m.san)
+  const attacked = board.attackers(m.to, them)
+  const defended = board.attackers(m.to, mover)
+  board.undo()
+  if (!attacked.length) return text
+  return `${text}; on ${m.to} it is then attacked by ${piecesOn(board, attacked)} and defended by ${piecesOn(board, defended.filter((sq) => sq !== m.to))}`
+}
+
 const shuffled = <T,>(list: T[], random: () => number): T[] => {
   const out = [...list]
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]] }
@@ -57,10 +91,10 @@ export function jevRequest(fen: string, history: string[] = [], random: () => nu
   const side = board.turn() === 'w' ? 'white' : 'black'
   const pieces: Record<'white' | 'black', string[]> = { white: [], black: [] }
   for (const row of board.board() as ({ square: string; type: string; color: 'w' | 'b' } | null)[][]) {
-    for (const p of row) if (p) pieces[p.color === 'w' ? 'white' : 'black'].push(`${PIECE[p.type]} ${p.square}`)
+    for (const p of row) if (p) pieces[p.color === 'w' ? 'white' : 'black'].push(pieceWithGuards(board, p.square, p.type, p.color))
   }
   const criteria: Record<string, string> = {}
-  for (const m of shuffled(legal, random)) criteria[m.san] = describeMove(m)
+  for (const m of shuffled(legal, random)) criteria[m.san] = describeWithGuards(board, m)
   return {
     legal: legal.map((m) => m.san),
     body: {
