@@ -76,8 +76,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
-import { browserPlaces, putAddressOnPigeonFS, type PutFile, type UploadMesh, type UploadProgress } from '@/utils/pigeonfsUpload'
+import { computed, ref } from 'vue'
+import type { UploadMesh } from '@/utils/pigeonfsUpload'
+import { stopUpload, startUpload, uploadAddress, uploadBad, uploadBusy, uploadDone, uploadDoneBytes, uploadNote, uploadProgress, uploadRate, uploadTotalBytes } from '@/utils/uploadJob'
 import { jevKey, setJevKey } from '@/utils/jev'
 
 const props = defineProps<{ mesh: UploadMesh }>()
@@ -100,24 +101,16 @@ function forgetKey() {
   keyNote.value = ''
 }
 
-const DONE_KEY = 'pigeonchess:jev:done'
-const ADDRESS_KEY = 'pigeonchess:jev:address'
-const read = <T,>(key: string, or: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? '') as T } catch { return or } }
-
-const address = ref<string>(read(ADDRESS_KEY, ''))
-const busy = ref(false)
-const progress = ref<UploadProgress | null>(null)
-const note = ref('')
-const bad = ref(false)
-const done = ref<PutFile[]>(read<PutFile[]>(DONE_KEY, []))
-const rate = ref(0)
-let stopper: AbortController | null = null
-// Speed: the bytes the servers took over the last few seconds.
-let marks: [number, number][] = []
-
-// The whole job when its size is known (a dataset's list gives every file's), else the file going now.
-const doneBytes = computed(() => progress.value?.allBytes ?? progress.value?.bytes ?? 0)
-const totalBytes = computed(() => progress.value?.allSize ?? progress.value?.size ?? 0)
+// The upload belongs to the page (uploadJob.ts): starting a game hides this panel and it carries on.
+const address = uploadAddress
+const busy = uploadBusy
+const progress = uploadProgress
+const note = uploadNote
+const bad = uploadBad
+const done = uploadDone
+const rate = uploadRate
+const doneBytes = uploadDoneBytes
+const totalBytes = uploadTotalBytes
 const pct = computed(() => (totalBytes.value ? Math.floor((100 * doneBytes.value) / totalBytes.value) : 0))
 /** Time left at the speed of the last few seconds, in words ("about 3 hours"). */
 const left = computed(() => {
@@ -136,45 +129,8 @@ function size(n: number): string {
   return `${n} bytes`
 }
 
-function onProgress(p: UploadProgress) {
-  const was = progress.value
-  // Speed from the whole job's bytes, so it carries on across files (a file's own count starts again at 0).
-  const at = p.allBytes ?? p.bytes
-  if (!was || (p.allBytes === undefined && was.name !== p.name)) marks = []
-  progress.value = p
-  const now = Date.now()
-  marks.push([now, at])
-  while (marks.length > 2 && now - marks[0][0] > 8000) marks.shift()
-  const span = now - marks[0][0]
-  rate.value = span > 1500 ? Math.max(0, ((at - marks[0][1]) * 1000) / span) : 0
-}
-
-async function start() {
-  if (busy.value || !address.value) return
-  busy.value = true
-  bad.value = false
-  note.value = ''
-  stopper = new AbortController()
-  try { localStorage.setItem(ADDRESS_KEY, JSON.stringify(address.value)) } catch { /* no storage: not remembered */ }
-  try {
-    const files = await putAddressOnPigeonFS(props.mesh, address.value, { onProgress, signal: stopper.signal, places: browserPlaces() }, (f) => {
-      done.value = [f, ...done.value.filter((d) => d.id !== f.id)]
-      try { localStorage.setItem(DONE_KEY, JSON.stringify(done.value.slice(0, 200))) } catch { /* shown, not remembered */ }
-    })
-    note.value = files.length === 1 ? `${files[0].name} is on PigeonFS.` : `${files.length} files are on PigeonFS.`
-    progress.value = null
-  } catch (e) {
-    if (stopper.signal.aborted) note.value = 'Stopped. Putting the same address on again carries on from where it stopped.'
-    else { bad.value = true; note.value = `It stopped: ${(e as Error)?.message ?? e}. Putting the same address on again carries on from where it stopped.` }
-  } finally {
-    busy.value = false
-    rate.value = 0
-    stopper = null
-  }
-}
-
-function stop() { stopper?.abort(new Error('Stopped')) }
-onUnmounted(stop)
+function start() { void startUpload(props.mesh) }
+function stop() { stopUpload() }
 </script>
 
 <style scoped>
