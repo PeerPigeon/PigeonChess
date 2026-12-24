@@ -31,7 +31,7 @@ if (typeof window !== 'undefined' && window.RTCPeerConnection && !(window as any
   ;(window as any).__pcWrapped = true
 }
 
-export const DEFAULT_SIGNALING_URLS = ['wss://peer.ooo/ws']
+export const DEFAULT_SIGNALING_URLS = ['wss://peer.ooo/ws', 'wss://ef0d4c0a988ec0d2.decentralize.ooo:8443/ws']
 const RETIRED_SIGNALING_HOSTS = ['pigeonhub.fly.dev', 'pigeonhobbs.to']
 
 /** Saved settings from before freertc pointed at PigeonHub; move them over. */

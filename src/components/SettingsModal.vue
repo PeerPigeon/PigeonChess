@@ -523,7 +523,7 @@ const toggleSound = (event: Event) => {
 }
 
 const usePigeonhobbsTo = () => {
-  props.settings.signalingUrls = ['wss://peer.ooo/ws']
+  props.settings.signalingUrls = ['wss://peer.ooo/ws', 'wss://ef0d4c0a988ec0d2.decentralize.ooo:8443/ws']
   props.settings.mutedSignalingUrls = []
 }
 
