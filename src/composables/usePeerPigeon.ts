@@ -37,7 +37,9 @@ const RETIRED_SIGNALING_HOSTS = ['pigeonhub.fly.dev', 'pigeonhobbs.to']
 /** Saved settings from before freertc pointed at PigeonHub; move them over. */
 export function migrateSignalingUrls(urls: string[] | undefined): string[] {
   const kept = (urls || []).filter((url) => !RETIRED_SIGNALING_HOSTS.some((host) => url.includes(host)))
-  return kept.length > 0 ? kept : [...DEFAULT_SIGNALING_URLS]
+  // The default relays are always there, after the saved ones: a list saved when the default was peer.ooo
+  // alone never got the local relay, and with peer.ooo out of requests Chess found 0 peers (Dan, Dec 24).
+  return [...kept, ...DEFAULT_SIGNALING_URLS.filter((url) => !kept.includes(url))]
 }
 
 export interface PeerPigeonOptions {
