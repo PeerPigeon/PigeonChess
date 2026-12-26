@@ -6481,6 +6481,30 @@ a.btn {
   color: var(--ink-2);
 }
 
+/* A computer's screen: the page is exactly the window's height, and the right-hand column runs to its
+   bottom whatever the window's shape (Dan, Dec 25: in a window wider than tall, the column was only as tall
+   as the board, which cut off chat and "Built on PeerPigeon"). The board is the largest square that fits;
+   the column takes the rest of the height. Phones (860px and narrower) scroll as before. */
+@media (min-width: 861px) {
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .app > * { flex: none; }
+  .app > .main {
+    flex: 1 1 auto;
+    min-height: 0;
+    container-type: size;
+  }
+  .table {
+    --board: min(100cqh, calc(100cqw - var(--side) - 32px));
+    height: 100cqh;
+  }
+  .board-area { align-self: start; }
+}
+
 .build-footer a { color: inherit; text-decoration: none; }
 .build-footer a:hover, .build-footer a:focus-visible { text-decoration: underline; }
 .build-footer {
