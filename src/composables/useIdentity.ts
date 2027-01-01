@@ -147,7 +147,7 @@ export function useIdentity() {
   // account is moved over at its next login, keeping its name and P-256 key.
   type DhtGet = (key: string, options?: { waitMs?: number }) => Promise<any>
   type DhtPut = (key: string, value: any) => Promise<any>
-  type OpenRoom = (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string } | null }) => Promise<any>
+  type OpenRoom = (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string; qpub?: string; qpriv?: string } | null }) => Promise<any>
   const NAMESPACE = 'pigeon-chess'
 
   /**
@@ -199,6 +199,20 @@ export function useIdentity() {
   const findRecord = async (alias: string, open?: OpenRoom, waitMs = 0) => {
     if (!open) return null
     return storeFor(open).find(NAMESPACE, alias, { waitMs })
+  }
+
+  /**
+   * Puts what the storage servers hold of the signed-in account in the list its post-quantum key signs (PigeonIdP
+   * spec §11.4). Never in the way: what fails is done the next time. In Loft the keys are Chess's own, not the
+   * account's: nothing to do.
+   */
+  const coverAccount = async (open: OpenRoom) => {
+    const keys = currentIdentity.value as any, alias = username.value
+    if (IN_LOFT || !isAuthenticated.value || !keys?.qpriv || !alias) return
+    try {
+      const record = await findRecord(alias, open, 15000)
+      if (record?.pub === keys.pub && (currentIdentity.value as any)?.pub === keys.pub) await storeFor(open).cover(record, keys)
+    } catch { /* the next time */ }
   }
 
   const signIn = (alias: string, keys: any) => {
@@ -408,6 +422,7 @@ export function useIdentity() {
     createIdentity,
     loadIdentity,
     accountNote,
+    coverAccount,
     logout,
     lookupPlayer,
     signPlayerClaim,

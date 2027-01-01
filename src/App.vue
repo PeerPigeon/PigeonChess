@@ -755,6 +755,7 @@ import { getRandomPuzzle, type ChessPuzzle } from './utils/puzzles'
 
 // Identity
 const {
+  coverAccount,
   isAuthenticated,
   username: identityUsername,
   voucher: identityVoucher,
@@ -2599,6 +2600,8 @@ watch(() => currentGame.value?.moves?.length ?? 0, (n, before) => {
 // any device they sign in from. Signed out: back to this browser's own key. Their games load either way.
 watch(currentIdentity, (keys) => {
   signStorageAs(keys)
+  // What the servers hold of the account is proven by its post-quantum key too; later than the page's own start.
+  if (keys) setTimeout(() => { void coverAccount(openAccountRoom) }, 8000)
   void loadHistoryFromDHT()
 }, { immediate: true })
 

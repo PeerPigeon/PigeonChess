@@ -1,3 +1,4 @@
+import { signingOf } from '../utils/signing'
 import { KEYS as TOURNAMENT_KEYS } from '../utils/tournament'
 import { CHAT_KEYS } from './useLobbyChat'
 import { ref, shallowRef, triggerRef, onUnmounted } from 'vue'
@@ -372,7 +373,7 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
 
   // What a player writes is signed by their account once they sign in, so it is theirs on any device
   // they sign in from; before that (and after signing out), by this browser's own key.
-  let accountKeys: { pub: string; priv: string } | null = null
+  let accountKeys: { pub: string; priv: string; qpub?: string; qpriv?: string } | null = null
   /** This browser's own storage key (what it signs with signed out): remembered, so its games are found while signed in. */
   let browserSigner: string | null = (() => { try { return localStorage.getItem('pigeonchess:browser-signer') } catch { return null } })()
   const noteBrowserSigner = (signer: string | null | undefined) => {
@@ -382,7 +383,7 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
   }
   const signStorageAs = (keys: any) => {
     if (!accountKeys) noteBrowserSigner(node?.storage?.signer?.())
-    accountKeys = keys?.pub && keys?.priv ? { pub: keys.pub, priv: keys.priv } : null
+    accountKeys = keys?.pub && keys?.priv ? signingOf(keys) : null
     node?.storage?.signAs?.(accountKeys)
   }
 
@@ -554,7 +555,7 @@ export function usePeerPigeon(options: PeerPigeonOptions = {}) {
   }
 
   // A room of its own on the storage servers (PigeonIdP's accounts: pigeonidp/accounts).
-  const openAccountRoom = async (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string } | null } = {}) => {
+  const openAccountRoom = async (room: string, options: { owner?: string; signingKeys?: { pub: string; priv: string; qpub?: string; qpriv?: string } | null } = {}) => {
     if (starting) await starting.catch(() => {})
     if (!node) throw new Error('Not connected')
     return node.openStorage(room, options)
